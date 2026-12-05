@@ -1,0 +1,45 @@
+:root {
+  color-scheme: dark;
+  --bg: #0b0b0c;
+  --panel: #141416;
+  --line: #26262a;
+  --text: #d8d8dc;
+  --muted: #85858c;
+  --accent: #e0a060;
+  --ok: #6fbf73;
+  --warn: #e0b050;
+  --danger: #d9423a;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  font-size: 13px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); }
+.bar {
+  position: sticky; top: 0; display: flex; align-items: center; gap: 18px;
+  padding: 10px 16px; background: #000; border-bottom: 1px solid var(--line);
+}
+.brand { font-weight: 600; letter-spacing: 0.3em; color: var(--accent); margin-right: 8px; }
+.stat { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.stat .label { color: var(--muted); text-transform: uppercase; font-size: 10px; letter-spacing: 0.08em; }
+.stat.ok { color: var(--ok); }
+.stat.warn { color: var(--warn); }
+button {
+  background: var(--panel); color: var(--text); border: 1px solid var(--line);
+  padding: 7px 12px; border-radius: 4px; font: inherit; cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--muted); }
+button:disabled { opacity: 0.35; cursor: not-allowed; }
+button.active { border-color: var(--accent); color: var(--accent); }
+.blackout {
+  margin-left: auto; background: #2a0d0c; border-color: var(--danger); color: #ffb3ad;
+  font-weight: 600; letter-spacing: 0.1em; padding: 8px 18px;
+}
+.blackout.on { background: var(--danger); color: #fff; }
+.panels { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; padding: 16px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; }
+.panel h2 { margin: 0 0 10px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); }
+.panel p { line-height: 1.5; margin: 0 0 12px; }
+.note { color: var(--muted); }
+.modes { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.keys { margin: 0; padding-left: 18px; line-height: 1.8; }
+kbd { border: 1px solid var(--line); border-radius: 3px; padding: 0 5px; font-size: 11px; background: #000; }

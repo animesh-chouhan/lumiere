@@ -1,0 +1,90 @@
+# LUMIERE
+
+A real-time, geometry-aware audiovisual projection performance. LUMIERE turns physical surfaces into
+seemingly living architecture: sound and human motion drive simulated light, fluid and particles,
+mapped onto real objects by a projector.
+
+Runs entirely on a local laptop in the browser. No cloud services, telemetry or network access are needed at the venue.
+
+The full product and engineering specification is in [docs/SPEC.md](docs/SPEC.md).
+
+## Status
+
+**Bootstrap only.** What exists today:
+
+- Operator studio (`/`) and audience output (`/projector.html`) as two pages of one Vite app
+- Studio ↔ output control over `BroadcastChannel`, with validated messages; the studio is the source of truth and re-syncs a reopened output window
+- Blackout (studio button or `B`) that suppresses every output layer until released
+- Calibration test grid (`C`), pixel-exact at the output's real framebuffer size
+- Live output FPS, p95 frame time, framebuffer size and GPU context-loss state in the studio header
+- Unit tests for the control protocol and frame statistics
+
+No visual scenes are implemented yet. AMBIENT mode renders black.
+
+## Run
+
+Requires Node 20.19+.
+
+```sh
+npm install
+npm run dev        # studio at http://localhost:5173, output at /projector.html
+npm test           # unit tests
+npm run build      # typecheck + production build into dist/
+npm run preview    # serve the production build locally
+```
+
+Projector setup: set macOS to *extended* display. Click **Open output window** in the studio, drag
+the window onto the projector, then double-click it or press `F` to go fullscreen. Browsers only
+allow fullscreen after a click in that window.
+
+## Layout
+
+```text
+index.html               studio entry
+projector.html           output entry (no UI, black background, hidden cursor)
+src/core/                protocol, message bus, frame statistics
+src/studio/              operator console (React)
+src/projector/           renderer owner (Three.js, WebGL2)
+tests/                   unit tests (Vitest)
+docs/SPEC.md             specification
+```
+
+The spec's longer-term `packages/` and `scenes/` layout will be introduced as those subsystems land.
+
+## Stack
+
+TypeScript, Vite, React (operator UI only) and Three.js on WebGL2. Dependency versions are pinned in `package.json`
+and locked in `package-lock.json`. WebGPU is deferred until benchmarked on the show laptop (spec §4).
+
+## P0 checklist
+
+Derived from the acceptance gates in spec §13. Tick an item only when it has been shown to work by actually running it.
+
+**Milestone A: vertical slice**
+- [x] App scaffold, studio and output routes
+- [x] Clean output window, manual fullscreen
+- [x] Manual blackout with priority over all layers
+- [ ] PHOTON scene with pointer input and synthetic audio
+- [ ] Browser smoke test (offline start, no console errors)
+
+**Milestone B: live inputs and mapping**
+- [ ] Microphone and local-file audio, feature extraction, beat clock, tap tempo
+- [ ] MediaPipe two-hand tracking (local model) with pointer fallback
+- [ ] Homography + mask compositor, mapping editor, save/load/import/export
+- [ ] Two calibrated quads plus an arbitrary mask
+- [ ] Sensor denial or unplug never crashes or freezes output
+
+**Milestone C: simulation scenes**
+- [ ] TURBULENCE GPU fluid
+- [ ] CHAOS GPU particles
+- [ ] Shared force interface, palettes, adaptive quality, scene transitions
+
+**Milestone D: event show**
+- [ ] Authored 90-second timeline with seek/pause, run twice repeatably
+- [ ] Flat-wall and multi-face presets
+- [ ] Offline verification, 30-minute soak test with measured FPS report
+- [ ] Rehearsal on the actual projector
+
+## Measurements
+
+None yet. Performance numbers will be recorded here from real runs on the target hardware, kept separate from the spec's targets.

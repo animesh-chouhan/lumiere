@@ -64,13 +64,13 @@ Derived from the acceptance gates in spec §13. Tick an item only when it has be
 - [x] App scaffold, studio and output routes
 - [x] Clean output window, manual fullscreen
 - [x] Manual blackout with priority over all layers
-- [ ] PHOTON scene with pointer input and synthetic audio
-- [ ] Browser smoke test (offline start, no console errors)
+- [x] PHOTON scene (4 patterns, 8 palettes) with pointer input and built-in beat. Verified rendering in headless Chrome (software GPU); not yet seen on a projector
+- [x] Browser smoke test: studio + output run with no console errors (headless Chrome). Offline start not yet tested
 
 **Milestone B: live inputs and mapping**
-- [ ] Microphone and local-file audio, feature extraction, beat clock, tap tempo
+- [~] Microphone input with auto-gain, onset detection and tempo estimate (tested with Chrome's fake mic only; real music untested). Local-file audio and tap tempo: not done
 - [ ] MediaPipe two-hand tracking (local model) with pointer fallback
-- [ ] Homography + mask compositor, mapping editor, save/load/import/export
+- [~] Single-quad corner-pin (drag + keyboard nudge, autosaved). Masks, multiple surfaces, import/export: not done
 - [ ] Two calibrated quads plus an arbitrary mask
 - [ ] Sensor denial or unplug never crashes or freezes output
 

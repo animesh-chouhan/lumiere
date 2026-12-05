@@ -1,12 +1,12 @@
 import { MOTIONS } from '../../core/motion';
-import { DEFAULT_SETTINGS, PALETTES, PATTERNS, type ShowSettings } from '../../core/settings';
+import { DEFAULT_SETTINGS, EFFECT_INFO, EFFECTS, PALETTES, PATTERNS, type ShowSettings } from '../../core/settings';
 import type { BeatClock } from '../../core/tempo';
 import { rgb } from './CueMatrix';
 import { Knob } from './Knob';
 import { BeatLamps } from './Meters';
 
 // The controls an operator needs while watching the enlarged program monitor: look
-// (pattern, palette, movement), level (intensity, volume) and tempo. Blackout and sound
+// (pattern, palette, movement, effects), level (intensity, volume) and tempo. Blackout and sound
 // stay in the top bar, which the expanded view never covers.
 
 interface ShowControlsProps {
@@ -80,6 +80,23 @@ export function ShowControls({ settings, set, onAir, bpm, clock, canTap, onTap }
               onClick={() => set({ motion: i })}
             >
               <span>{i < 0 ? 'Auto' : MOTIONS[i]}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section>
+        <h3>Effects</h3>
+        <div className="opt-grid three">
+          {EFFECTS.map((k) => (
+            <button
+              key={k}
+              className={option(settings.effects[k], false)}
+              aria-pressed={settings.effects[k]}
+              title={EFFECT_INFO[k].info}
+              onClick={() => set({ effects: { ...settings.effects, [k]: !settings.effects[k] } })}
+            >
+              <span>{EFFECT_INFO[k].label}</span>
             </button>
           ))}
         </div>

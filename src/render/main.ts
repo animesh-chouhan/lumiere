@@ -28,7 +28,11 @@ async function main(): Promise<void> {
   const analysis = await analyze(buffer);
   const s = analysis.structure;
   log(`analysed ${buffer.duration.toFixed(1)} s in ${((performance.now() - t0) / 1000).toFixed(1)} s: ` +
-    `${analysis.bpm.toFixed(1)} BPM, ${analysis.onsets.length} onsets, structure keys: ${Object.keys(s).join(', ')}`);
+    `${analysis.bpm.toFixed(2)} BPM, ${analysis.onsets.length} onsets, ${s.sections.length} sections, ${s.drops.length} drops`);
+  log(`  sections: ${s.sections.map((x) => `${x.kind} ${x.start.toFixed(1)}-${x.end.toFixed(1)}`).join(', ')}`);
+  log(`  drops at: ${s.drops.map((t) => t.toFixed(2)).join(', ') || 'none'}; vocals in at: ${s.vocalIn.map((t) => t.toFixed(1)).join(', ') || 'none'}`);
+  const bars = Array.from(s.trance);
+  log(`  trance: mean ${(bars.reduce((x, y) => x + y, 0) / Math.max(1, bars.length)).toFixed(2)}, ${bars.filter((v) => v >= 0.85).length}/${bars.length} bars locked (>= 0.85)`);
 
   const canvas = document.createElement('canvas');
   canvas.width = W;
@@ -62,19 +66,24 @@ async function main(): Promise<void> {
 
   // Encode in the page (WebCodecs, hardware H.264) and send only the compressed stream:
   // raw 1080p frames are 8 MB each, which is far slower to move out of the browser than to render.
-  const config: VideoEncoderConfig = {
-    codec: 'avc1.640033', // High profile, level 5.1: 1080p60 and above
-    width: W,
-    height: H,
-    bitrate: MBPS * 1e6,
-    bitrateMode: 'variable',
-    framerate: FPS,
-    latencyMode: 'quality',
-    hardwareAcceleration: 'prefer-hardware',
-    avc: { format: 'annexb' },
-  };
-  const support = await VideoEncoder.isConfigSupported(config);
-  if (!support.supported) throw new Error(`H.264 encoder config not supported: ${JSON.stringify(config)}`);
+  // Hardware encoding where the browser has it (macOS); otherwise Chrome's software encoder
+  // (Linux), stepping down profiles until one is supported. Level 5.1 covers 1080p60.
+  const candidates: [string, HardwareAcceleration][] = [
+    ['avc1.640033', 'prefer-hardware'], // High
+    ['avc1.640033', 'no-preference'],
+    ['avc1.4d0033', 'no-preference'], // Main
+    ['avc1.42e033', 'no-preference'], // Constrained Baseline
+  ];
+  let config: VideoEncoderConfig | null = null;
+  for (const [codec, hardwareAcceleration] of candidates) {
+    const c: VideoEncoderConfig = {
+      codec, width: W, height: H, bitrate: MBPS * 1e6, bitrateMode: 'variable', framerate: FPS,
+      latencyMode: 'quality', hardwareAcceleration, avc: { format: 'annexb' },
+    };
+    if ((await VideoEncoder.isConfigSupported(c)).supported) { config = c; break; }
+  }
+  if (!config) throw new Error(`no H.264 encoder config supported at ${W}x${H} ${FPS} fps`);
+  log(`encoder: ${config.codec} (${config.hardwareAcceleration})`);
   let sending = Promise.resolve();
   let batch: Uint8Array[] = [];
   let batchBytes = 0;

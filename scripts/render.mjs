@@ -27,7 +27,7 @@ const { values: opt, positionals } = parseArgs({
     start: { type: 'string', default: '0' },
     seconds: { type: 'string' },
     mbps: { type: 'string', default: '40' },
-    chrome: { type: 'string', default: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' },
+    chrome: { type: 'string', default: process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'google-chrome' },
   },
 });
 const audioPath = positionals[0] && resolve(positionals[0]);
@@ -132,7 +132,12 @@ const sink = {
   },
 };
 
-const server = await createServer({ root, configFile: join(root, 'vite.config.ts'), plugins: [sink], logLevel: 'warn', server: { port: 5190, host: '127.0.0.1' } });
+// No file watching or hot reload: an edit to the source mid-render would reload the page and
+// restart the render, so the render uses the code as it was when it started.
+const server = await createServer({
+  root, configFile: join(root, 'vite.config.ts'), plugins: [sink], logLevel: 'warn',
+  server: { port: 5190, host: '127.0.0.1', hmr: false, watch: null },
+});
 await server.listen();
 const { port } = server.httpServer.address();
 const qs = new URLSearchParams({ w: String(W), h: String(H), fps: String(FPS), start: opt.start, mbps: opt.mbps });
@@ -142,7 +147,8 @@ const pageUrl = `http://127.0.0.1:${port}/render.html?${qs}`;
 const profile = join(work, 'chrome');
 const chrome = spawn(opt.chrome, [
   '--headless=new', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
-  '--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-webgl',
+  // ANGLE backend for the real GPU: Metal on macOS, desktop OpenGL elsewhere (headless Linux has no display for Vulkan).
+  `--use-angle=${process.platform === 'darwin' ? 'metal' : 'gl'}`, '--enable-gpu', '--ignore-gpu-blocklist', '--enable-webgl',
   '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
   `--window-size=${W},${H}`, pageUrl,
 ], { stdio: 'ignore' });

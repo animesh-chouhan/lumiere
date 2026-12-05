@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import type { Mode } from '../../core/protocol';
+import type { Effects } from '../../core/settings';
 import type { BeatClock } from '../../core/tempo';
 import { NO_STRUCTURE, type AudioFrame } from '../../projector/audio';
 import { CalibrationGrid } from '../../projector/calibrationGrid';
@@ -20,6 +21,8 @@ export interface PreviewState {
   motion: number;
   motionAmount: number;
   intensity: number;
+  /** Atmosphere layers switched on (operator setting, same as the output). */
+  effects: Effects;
   level: number;
   /** Live audio features to draw from (console audio), or null to follow the output's beat clock and level. */
   frame: AudioFrame | null;
@@ -98,6 +101,7 @@ export function Preview({ stateRef, clock, aspect, children }: PreviewProps) {
         frame.energy = Math.min(1, frame.level * 1.25);
       }
       try {
+        photon.setEffects(s.effects);
         photon.update(dt, s.frame ?? frame, s.pointer, s.pattern, s.palette, s.intensity, s.motion, s.motionAmount);
         if (s.blackout) renderer.clear();
         else if (s.mode === 'CALIBRATION') renderer.render(grid.scene, grid.camera);

@@ -27,6 +27,8 @@ export interface AudioFrame {
   toDrop: number;
   /** 1 on a drop's first beat, fading over about two beats. */
   impact: number;
+  /** How hard the last drop hits, 0.45..1: a re-entry after a one-bar cut is about half (music file only). */
+  dropWeight: number;
   /** Drops passed so far: when it goes up, a drop has just landed. */
   drops: number;
   /** 0..1 through the opening before the first drop; 1 after it, and for live sources. */
@@ -37,10 +39,14 @@ export interface AudioFrame {
   vocal: number;
   /** 0..1 how exactly the groove repeats bar to bar (hypnotic loops score high). */
   trance: number;
+  /** 1 in a break or groove with bass stabs (the light punches on them), else 0. Music file only. */
+  stabPassage: number;
+  /** 1 on a stab, decaying over about half a beat. */
+  stab: number;
 }
 
 /** The musical-state part of a frame, for sources that know nothing about it. */
-export const NO_STRUCTURE = { build: 0, toDrop: Infinity, impact: 0, drops: 0, intro: 1, section: 0, vocal: 0, trance: 0 } as const;
+export const NO_STRUCTURE = { build: 0, toDrop: Infinity, impact: 0, dropWeight: 1, drops: 0, intro: 1, section: 0, vocal: 0, trance: 0, stabPassage: 0, stab: 0 } as const;
 
 const smooth = (cur: number, target: number, rate: number, dt: number) => cur + (target - cur) * (1 - Math.exp(-rate * dt));
 
@@ -66,11 +72,14 @@ export function trackFrame(f: AudioFrame, a: TrackAnalysis, t: number, dt: numbe
   f.build = m.build;
   f.toDrop = m.toDrop;
   f.impact = m.impact;
+  f.dropWeight = m.dropWeight;
   f.drops = m.dropCount;
   f.intro = m.intro;
   f.section = m.section;
   f.vocal = m.vocal;
   f.trance = m.trance;
+  f.stabPassage = m.stabPassage ? 1 : 0;
+  f.stab = m.stab;
 }
 
 /**
@@ -251,6 +260,9 @@ export class AudioEngine {
     f.section = Math.floor(beats / 32);
     f.vocal = 0;
     f.trance = drop ? 0.9 : 0.5; // a drum machine loops exactly
+    f.dropWeight = 1; // every drop of the built-in beat comes after a full build
+    f.stabPassage = 0;
+    f.stab = 0;
   }
 
   private updateMic(dt: number, timeSec: number): void {

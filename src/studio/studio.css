@@ -171,6 +171,9 @@ button kbd { margin-left: 6px; }
 
 .movement { display: grid; grid-template-columns: minmax(0, 1fr) 72px; gap: 12px; align-items: center; }
 .movement-main { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.fx-toggles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-bottom: 8px; }
+.fx-toggles button { padding: 6px 2px; font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-dim); }
+.fx-toggles button.active { color: var(--accent); }
 
 .notice { padding: 7px 10px; border: 1px solid; border-radius: var(--radius); line-height: 1.4; }
 .notice.warn { color: var(--warn); border-color: #5c4519; background: #1c150a; }
@@ -236,20 +239,18 @@ button kbd { margin-left: 6px; }
   display: grid; place-items: center; overflow: hidden; min-height: 38px;
 }
 .cell:hover:not(:disabled) { background: #0d1016; border-color: var(--line-strong); }
-.cell .glyph { width: 100%; height: 100%; padding: 6px 8px; opacity: 0.55; }
+/* Every look is drawn at full brightness; the selected one is marked by its white frame, not by dimming the rest. */
+.cell .glyph { width: 100%; height: 100%; padding: 6px 8px; }
 .cell .glyph line { stroke-width: 1; vector-effect: non-scaling-stroke; }
-.cell:hover .glyph { opacity: 0.8; }
 .cell.selected { border-color: var(--accent); background: #12151c; box-shadow: inset 0 0 0 1px var(--accent), 0 0 16px rgba(255, 255, 255, 0.1); }
-.cell.selected .glyph { opacity: 1; }
 .cell.live::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--ok); }
 .live-tag {
   position: absolute; right: 3px; top: 3px; font-size: 8px; letter-spacing: 0.1em; font-weight: 600;
   color: #04130c; background: var(--ok); padding: 0 3px; border-radius: 1px; line-height: 12px;
 }
-.auto-glyph { display: grid; grid-template-columns: 1fr 1fr; width: 100%; height: 100%; padding: 8px; gap: 2px; align-content: center; opacity: 0.6; }
+.auto-glyph { display: grid; grid-template-columns: 1fr 1fr; width: 100%; height: 100%; padding: 8px; gap: 2px; align-content: center; }
 .auto-glyph .bar { height: 3px; }
 .auto-glyph .auto-text { grid-column: 1 / -1; text-align: center; font-size: 9px; letter-spacing: 0.14em; color: var(--text-dim); margin-top: 4px; }
-.cell.selected .auto-glyph { opacity: 1; }
 
 .head {
   position: relative; display: flex; align-items: center; justify-content: space-between; gap: 4px;

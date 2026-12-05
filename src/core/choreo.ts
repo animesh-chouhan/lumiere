@@ -68,6 +68,21 @@ export function gate(b: number, energy: number, bpm: number, nextChange: number,
   return 1 - amount * (1 - on);
 }
 
+/**
+ * Brightness gate in a passage of bass stabs (a rap over stop-start 808s), in place of gate():
+ * the light punches to full on each stab and falls back to a base that rises with the vocal,
+ * so it hits with the music instead of blinking on the grid. The analysis keeps stabs at least
+ * 1/MAX_FLASH_HZ s apart (STAB_GAP in core/structure.ts). Look changes still go dark first.
+ * @param stab 1 on a stab, decaying after it
+ * @param vocal 0..1 vocal presence
+ */
+export function stabGate(b: number, nextChange: number, stab: number, vocal: number, gap = 0.5): number {
+  const toChange = nextChange - b;
+  if (toChange > 0 && toChange <= gap) return 0;
+  const base = 0.2 + 0.5 * Math.min(1, Math.max(0, vocal));
+  return base + (1 - base) * Math.min(1, Math.max(0, stab));
+}
+
 /** 1 when base and accent colours are swapped this beat (drops only), else 0. */
 export function accentFlip(beatCount: number, energy: number): number {
   return band(energy) === 'high' && Math.floor(beatCount) % 2 === 1 ? 1 : 0;
@@ -75,11 +90,12 @@ export function accentFlip(beatCount: number, energy: number): number {
 
 /**
  * Pattern pools by energy: sparse looks for breakdowns, full looks for drops. Indices refer
- * to PATTERNS in settings.ts (FAN, CROSSFIRE, STAR, PRISM, TWIN, CHEVRON).
+ * to PATTERNS in settings.ts (FAN, CROSSFIRE, STAR, PRISM, TWIN, CHEVRON, BLADES).
+ * BLADES (solid sheets) belongs to breaks and grooves, as in filmed shows; drops get line looks.
  */
 export const POOLS: Record<EnergyBand, readonly number[]> = {
-  low: [5, 0],
-  mid: [5, 0, 1, 3],
+  low: [5, 0, 6],
+  mid: [5, 0, 6, 1, 3],
   high: [4, 3, 2, 1],
 };
 
@@ -102,9 +118,9 @@ function smooth(e0: number, e1: number, x: number): number {
 /**
  * Superposition: the look layered on top of each pattern in drops, chosen so the two
  * complement each other (a centre look over an edge look, radial over linear).
- * Indexed by pattern: FAN, CROSSFIRE, STAR, PRISM, TWIN, CHEVRON.
+ * Indexed by pattern: FAN, CROSSFIRE, STAR, PRISM, TWIN, CHEVRON, BLADES.
  */
-export const LAYER_OF: readonly number[] = [3, 3, 1, 1, 3, 0];
+export const LAYER_OF: readonly number[] = [3, 3, 1, 1, 3, 0, 1];
 
 /** Second look to draw over `pattern` at this energy, or -1 for none (only in drops). */
 export function layerFor(pattern: number, energy: number): number {
@@ -115,6 +131,25 @@ export function layerFor(pattern: number, energy: number): number {
 /** Bundle variation for look number `n`: 0 = parallel lines, 1 = fanned from one point. Alternates. */
 export function variantFor(n: number): 0 | 1 {
   return (((Math.floor(n) % 2) + 2) % 2) as 0 | 1;
+}
+
+/**
+ * How far a look has gone into its exit, 0..1, with `toChange` beats left before the next
+ * look. Filmed shows end an accent look by folding it flat over the half beat before the dark
+ * gap (gate()), so the light collapses into the black rather than just switching off.
+ */
+export function lookExit(toChange: number, gap = 0.5): number {
+  if (!(toChange > 0)) return 0; // no change coming (operator look), or already past it
+  return 1 - smooth(gap, gap + 0.5, toChange);
+}
+
+/**
+ * BLADES arrives in steps on a new look: the lower pair on the beat, the side pair on the half
+ * beat, the upper pair on the next beat. Returns the beats after the look starts at which a
+ * blade on `tier` (-1 lower, 0 side, 1 upper) lights.
+ */
+export function bladeEntry(tier: -1 | 0 | 1): number {
+  return (tier + 1) * 0.5;
 }
 
 // ---------------------------------------------------------------------------------------

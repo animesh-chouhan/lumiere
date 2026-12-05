@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { LAYER_OF, MAX_FLASH_HZ, POOLS, accentFlip, band, beamLit, cueBeats, density, gate, layerFor, litCount, pickPattern, variantFor } from '../src/core/choreo';
+import {
+  LAYER_OF, MAX_FLASH_HZ, POOLS, accentFlip, band, beamLit, bladeEntry, cueBeats, density, gate, layerFor, litCount, lookExit, pickPattern, variantFor,
+} from '../src/core/choreo';
 import { PATTERNS } from '../src/core/settings';
 
 describe('look length and density', () => {
@@ -99,5 +101,35 @@ describe('colour and look choice', () => {
 
   it('alternates parallel and fanned bundles from one look to the next', () => {
     expect([0, 1, 2, 3, 4].map(variantFor)).toEqual([0, 1, 0, 1, 0]);
+  });
+});
+
+describe('look entry and exit', () => {
+  it('BLADES lights its lower pair on the beat, the side pair on the half beat, the upper pair on the next beat', () => {
+    expect([-1, 0, 1].map((t) => bladeEntry(t as -1 | 0 | 1))).toEqual([0, 0.5, 1]);
+  });
+
+  it('folds a look over the beat before the dark gap, and never when no change is coming', () => {
+    expect(lookExit(4)).toBe(0);
+    expect(lookExit(1)).toBe(0);
+    expect(lookExit(0.75)).toBeCloseTo(0.5);
+    expect(lookExit(0.5)).toBe(1);
+    expect(lookExit(0.2)).toBe(1);
+    expect(lookExit(NaN)).toBe(0);
+    expect(lookExit(Infinity)).toBe(0);
+    expect(lookExit(-1)).toBe(0);
+    let prev = 0;
+    for (let t = 1.2; t >= 0.3; t -= 0.05) {
+      const v = lookExit(t);
+      expect(v).toBeGreaterThanOrEqual(prev);
+      prev = v;
+    }
+  });
+
+  it('puts BLADES in the break and groove pools but not the drop pool', () => {
+    const blades = PATTERNS.indexOf('BLADES');
+    expect(POOLS.low).toContain(blades);
+    expect(POOLS.mid).toContain(blades);
+    expect(POOLS.high).not.toContain(blades);
   });
 });

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Bus } from '../core/bus';
 import { MOTION_INFO, MOTIONS } from '../core/motion';
 import type { MicState, Mode, ProjectorStatus, TrackState, TransportAction } from '../core/protocol';
-import { DEFAULT_SETTINGS, GROOVE_INFO, GROOVES, PALETTES, PATTERNS, RENDER_SCALES, parseSettings, type ShowSettings } from '../core/settings';
+import { DEFAULT_SETTINGS, EFFECT_INFO, EFFECTS, GROOVE_INFO, GROOVES, PALETTES, PATTERNS, RENDER_SCALES, parseSettings, type ShowSettings } from '../core/settings';
 import { BPM_MAX, BPM_MIN, BeatClock, TapTempo } from '../core/tempo';
 import { saveTrack } from '../core/trackStore';
 import { applyLocal, getLocalAudio, snapshot, type AudioSnapshot } from './localAudio';
@@ -205,6 +205,7 @@ export function App() {
   const where = localActive ? 'this console' : 'output window';
 
   const set = (patch: Partial<ShowSettings>) => setSettings((s) => ({ ...s, ...patch }));
+  const toggleEffect = (k: (typeof EFFECTS)[number]) => setSettings((s) => ({ ...s, effects: { ...s.effects, [k]: !s.effects[k] } }));
 
   const toggleCalibration = () =>
     setMode((m) => {
@@ -296,6 +297,7 @@ export function App() {
     motion: st ? st.motion : settings.motion,
     motionAmount: settings.motionAmount,
     intensity: settings.intensity,
+    effects: settings.effects,
     level: au.audioLevel,
     frame: localActive ? local.frame : null,
     pointer,
@@ -576,6 +578,23 @@ export function App() {
             </div>
           </Panel>
 
+          <Panel title="Effects" meta={effectsMeta(settings.effects)}>
+            <div className="fx-toggles" role="group" aria-label="Effects">
+              {EFFECTS.map((k) => (
+                <button
+                  key={k}
+                  aria-pressed={settings.effects[k]}
+                  className={settings.effects[k] ? 'active' : ''}
+                  onClick={() => toggleEffect(k)}
+                  title={EFFECT_INFO[k].info}
+                >
+                  {EFFECT_INFO[k].label}
+                </button>
+              ))}
+            </div>
+            <p className="help">Sharpest lines: switch off Glow and Haze, and Pulse to keep beams one width. Beam cores always stay on.</p>
+          </Panel>
+
           <div className="split">
             <Panel title="Master">
               <div className="knobs">
@@ -845,6 +864,11 @@ function usePanelCollapsed(id: string): [boolean, () => void] {
 }
 
 const MIN_PANEL_PX = 72;
+
+function effectsMeta(e: ShowSettings['effects']): string {
+  const on = EFFECTS.filter((k) => e[k]).length;
+  return on === EFFECTS.length ? 'All on' : on === 0 ? 'Clean: beam cores only' : `${on} of ${EFFECTS.length} on`;
+}
 
 /**
  * Titled panel. Click the title (or focus it and press Enter) to collapse or expand it;

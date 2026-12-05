@@ -2,7 +2,9 @@
 //
 //  - Beat grid: tempo and phase by autocorrelation, numbered so the first drop starts a
 //    32-beat phrase (so 8- and 16-beat looks line up with the music's own phrases).
-//  - Drops: the bass slams in after a quieter passage.
+//  - Drops: the bass slams in after a quieter passage, weighted by how long that passage was
+//    (a drop out of a breakdown outweighs the beat returning after a one-bar cut).
+//  - Stabs: strong bass hits in a break or groove, e.g. a rap over stop-start 808s.
 //  - Sections: intro, build (the two bars before a drop), drop, break (bass out),
 //    groove (kick without the full bass, e.g. a rap verse), outro.
 //  - Drum pattern: kick, snare and hat strength on every 16th-note step.
@@ -34,6 +36,18 @@ export interface Structure {
   sections: Section[];
   /** Seconds where a drop lands, ascending. */
   drops: number[];
+  /**
+   * How big a moment each drop is, 0.45..1 (same order as drops). A drop out of a long quieter
+   * passage is 1; the beat coming back after a one-bar cut, as grime and rap tracks do every
+   * phrase, is about half, so the big drops still stand out.
+   */
+  dropWeight: number[];
+  /**
+   * Seconds of bass stabs in passages without the full bass (break, groove): a rap over
+   * stop-start 808s. Only passages with at least STAB_MIN of them, and never closer than
+   * STAB_GAP s, so light that punches on each one stays under 3 flashes a second.
+   */
+  stabs: number[];
   /** 0..1 per analysis frame. */
   vocal: Float32Array;
   /** Seconds where vocals come in after a gap. */
@@ -50,6 +64,16 @@ export interface Structure {
 export const BUILD_BEATS = 8;
 /** Beats over which a drop's impact fades. */
 export const IMPACT_BEATS = 2;
+/** Beats before a drop looked at to weigh it: how much of the last phrase was quieter. */
+export const WEIGHT_BEATS = 32;
+/** Fewest stabs that make a passage a stab passage. */
+export const STAB_MIN = 3;
+/** Shortest time between two stabs, in seconds (1 / 3 Hz, the photosensitive flash limit). */
+export const STAB_GAP = 1 / 3;
+/** 16th-step kick strength (0..1) that counts as a stab. */
+const STAB_LEVEL = 0.6;
+/** Beats over which the light falls back after a stab (time constant). */
+const STAB_DECAY = 0.45;
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
@@ -366,6 +390,14 @@ export function analyzeStructure(env: StructureInput, fps: number): Structure & 
     end: i === sec.length - 1 ? duration : toTime(s.end),
   }));
   const drops = dropBeats.map((b) => timeOfBeat(grid, b));
+  // Drop weight: how much of the phrase before each drop was not a drop. Beats before the track
+  // starts count as quiet, so a drop after a short intro is still a full drop.
+  const dropWeight = dropBeats.map((db) => {
+    let loud = 0;
+    for (const x of sec) if (x.kind === 'drop') loud += Math.max(0, Math.min(x.end, db) - Math.max(x.start, db - WEIGHT_BEATS));
+    const q = clamp01((1 - loud / WEIGHT_BEATS - 0.1) / 0.65);
+    return 0.45 + 0.55 * q * q * (3 - 2 * q);
+  });
 
   // Section energy: level smoothed within each section, never across a boundary, so a drop
   // reads as a step on its first beat rather than a ramp that starts early.
@@ -399,6 +431,20 @@ export function analyzeStructure(env: StructureInput, fps: number): Structure & 
     return out.map((v) => clamp01(v / ref));
   };
   const kick = hits(bassRise), snare = hits(midRise), hat = hits(highRise);
+
+  // Stabs: strong bass hits in passages without the full bass, at most one per STAB_GAP, kept
+  // only where a passage has enough of them to be a rhythm rather than a stray hit.
+  const stabs: number[] = [];
+  for (const x of sections) {
+    if (x.kind !== 'break' && x.kind !== 'groove') continue;
+    const found: number[] = [];
+    const s0 = Math.max(0, Math.ceil((x.start - grid.t0) / stepLen)), s1 = Math.min(steps, Math.ceil((x.end - grid.t0) / stepLen));
+    for (let st = s0; st < s1; st++) {
+      const t = grid.t0 + st * stepLen;
+      if (kick[st] >= STAB_LEVEL && (found.length === 0 || t - found[found.length - 1] >= STAB_GAP - 1e-9)) found.push(t);
+    }
+    if (found.length >= STAB_MIN) stabs.push(...found);
+  }
 
   // Trance: similarity of each bar's drum pattern to the bar before and the bar two back
   // (two-bar loops), averaged over four bars. Silence and near-empty bars score zero.
@@ -453,7 +499,7 @@ export function analyzeStructure(env: StructureInput, fps: number): Structure & 
     }
   }
 
-  return { grid, sections, drops, vocal, vocalIn, kick, snare, hat, trance, energy };
+  return { grid, sections, drops, dropWeight, stabs, vocal, vocalIn, kick, snare, hat, trance, energy };
 }
 
 /** What is going on at one moment of the track. */
@@ -474,6 +520,12 @@ export interface MusicState {
   build: number;
   /** 1 on a drop's first beat, fading over IMPACT_BEATS. */
   impact: number;
+  /** Weight of the last drop (see Structure.dropWeight): how hard its impact should hit. 1 before any drop. */
+  dropWeight: number;
+  /** True in a break or groove that has stabs: the light should punch on them. */
+  stabPassage: boolean;
+  /** 1 on a stab, decaying over about half a beat (0 outside stab passages). */
+  stab: number;
   /** 0..1 through the opening before the first drop; 1 after it (or with no drop). */
   intro: number;
   vocal: number;
@@ -517,6 +569,16 @@ export function musicAt(s: Structure, t: number, fps: number): MusicState {
     if (len > 0) build = clamp01(1 - toDrop / len);
   }
   const impact = sinceDrop < IMPACT_BEATS * 3 ? Math.exp(-sinceDrop / (IMPACT_BEATS * 0.5)) : 0;
+
+  // Stab passage: the break or groove on now has stabs. The envelope jumps on each one.
+  let stab = 0, stabPassage = false;
+  if (sec && (kind === 'break' || kind === 'groove')) {
+    const si = lastIndexAtOrBefore(s.stabs, t);
+    const last = si >= 0 && s.stabs[si] >= sec.start ? s.stabs[si] : -Infinity;
+    const next = s.stabs[si + 1];
+    stabPassage = last > -Infinity || (next !== undefined && next < sec.end);
+    if (last > -Infinity) stab = Math.exp(-(t - last) / (STAB_DECAY * g.period));
+  }
   const intro = s.drops.length > 0 && t < s.drops[0] ? clamp01(t / s.drops[0]) : 1;
 
   const fi = Math.min(s.vocal.length - 1, Math.max(0, Math.floor(t * fps)));
@@ -547,6 +609,9 @@ export function musicAt(s: Structure, t: number, fps: number): MusicState {
     dropCount: di + 1,
     build,
     impact,
+    dropWeight: di >= 0 ? s.dropWeight[di] ?? 1 : 1,
+    stabPassage,
+    stab,
     intro,
     vocal: s.vocal.length ? s.vocal[fi] : 0,
     trance,

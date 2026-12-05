@@ -3,7 +3,7 @@ import { musicAt, type SectionKind } from '../../core/structure';
 import { ANALYSIS_FPS, type TrackAnalysis } from '../../core/trackAnalysis';
 
 // What the analysis hears in the music file, shown the way the show uses it:
-//  - a map of the whole track: sections, energy, vocal lane, drops, playhead;
+//  - a map of the whole track: sections, energy, vocal lane, drops (sized by weight), stabs, playhead;
 //  - the drum pattern of the current bar (kick, snare, hats on 16 steps);
 //  - live detectors: energy, vocal, trance, build-up with a countdown to the drop.
 // Drawn from its own animation loop, so it never re-renders React.
@@ -106,18 +106,26 @@ function drawMap(g: CanvasRenderingContext2D, w: number, a: TrackAnalysis): void
     g.fill();
   }
 
-  // Drops: a white marker at the top of the energy area.
+  // Stabs: short ticks along the bottom of the energy area, where the light punches on them.
+  g.fillStyle = 'rgba(255,120,80,0.85)';
+  for (const t of s.stabs) g.fillRect(x(t) - 0.5, bottom - 5, 1, 5);
+
+  // Drops: a white marker at the top of the energy area, sized and lit by how hard the drop hits.
   g.fillStyle = '#ffffff';
-  for (const t of s.drops) {
+  s.drops.forEach((t, k) => {
     const dx = x(t);
+    const wgt = s.dropWeight[k] ?? 1;
+    const r = 1.5 + 2 * wgt;
+    g.globalAlpha = 0.4 + 0.6 * wgt;
     g.beginPath();
-    g.moveTo(dx - 3.5, top - 1);
-    g.lineTo(dx + 3.5, top - 1);
-    g.lineTo(dx, top + 5);
+    g.moveTo(dx - r, top - 1);
+    g.lineTo(dx + r, top - 1);
+    g.lineTo(dx, top - 1 + 1.5 * r);
     g.closePath();
     g.fill();
     g.fillRect(dx - 0.5, top, 1, hgt);
-  }
+  });
+  g.globalAlpha = 1;
 }
 
 export function MusicMap({ getAnalysis, getPosition }: Props) {

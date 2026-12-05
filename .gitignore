@@ -14,3 +14,6 @@ coverage/
 *.wav
 *.m4a
 *.flac
+
+# Offline video renders (scripts/render.mjs)
+renders/

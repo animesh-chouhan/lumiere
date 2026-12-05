@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import type { AudioFrame } from './audio';
 import { MAX_BEAMS, MOTIONS, MotionEngine, type MotionLayout } from '../core/motion';
-import { PALETTES } from '../core/settings';
+import { DEFAULT_SETTINGS, EFFECTS, PALETTES, autoPalette, type Effect, type Effects } from '../core/settings';
 import {
-  accentFlip, buildSpread, cueBeats, density, dropGap, gate, impactLook, introLook, layerFor, pickPattern, variantFor,
+  accentFlip, buildSpread, cueBeats, density, dropGap, gate, impactLook, introLook, layerFor, lookExit, pickPattern, stabGate,
+  variantFor,
 } from '../core/choreo';
 
 // PHOTON: virtual laser architecture. Beams are computed analytically per pixel
@@ -19,7 +20,13 @@ const LAYOUTS: MotionLayout[] = [
   { groups: 1, perGroup: 12 }, // PRISM rays
   { groups: 2, perGroup: 12 }, // TWIN: left emitter, then the right
   { groups: 5, perGroup: 4 }, // CHEVRON: five emitters, each a V up and a splay down
+  { groups: 2, perGroup: 3 }, // BLADES: left upper, side and lower blade, then the right (its mirror image)
 ];
+
+/** Shader uniform behind each operator effect toggle (see EFFECTS in core/settings.ts). */
+const EFFECT_UNIFORMS: Record<Effect, string> = {
+  glow: 'uGlow', haze: 'uHaze', smoke: 'uSmoke', pulse: 'uPulse', shockwave: 'uShock',
+};
 
 const fragmentShader = /* glsl */ `
   precision highp float;
@@ -41,7 +48,8 @@ const fragmentShader = /* glsl */ `
   uniform float uPan;      // fixture-level movement, -1..1
   uniform float uSpectrum; // 0 = palette colours, 1 = laser-hue gradient across the beams
   uniform float uScramble; // 0..1 (Rave): the look snaps to a contrasting hue pair on the beat
-  uniform float uHue;      // rainbow rotation, in turns
+  uniform float uSplit;    // 0..1 (Neon): beams take one palette colour or the other, never a blend
+  uniform float uHue;     // rainbow rotation, in turns
   uniform float uDensity;  // 0.2..1: fraction of beams lit (sparse in breakdowns, full in drops)
   uniform int uLayer;      // second look drawn on top (-1 = none)
   uniform float uLayerGain;
@@ -51,8 +59,17 @@ const fragmentShader = /* glsl */ `
   uniform float uSpread;   // multiplier on beam spread: closes to a single line as tension builds
   uniform float uBuild;    // 0..1 tension before a drop: thicker haze, shivering beams
   uniform float uImpact;   // 1 on a drop's first beat, fading: shockwave and bloom
+  uniform float uImpactGain; // how hard this drop hits, 0.45..1 (a re-entry after a one-bar cut is light)
   uniform float uSpin;     // extra rotation for radial looks, wound up during builds
+  // Operator effect toggles (core/settings.ts EFFECTS), 0..1 as they cross-fade:
+  uniform float uGlow;     // scatter halo hugging each beam
+  uniform float uHaze;     // light filling the room: wash, light sheets, emitter clouds
+  uniform float uSmoke;    // billowing smoke (beams flare and fade through it) and grain
+  uniform float uPulse;    // beams thicken on the kick and at drops
+  uniform float uShock;    // drop shockwave ring and room flash
   uniform float uVocal;    // 0..1 vocal presence: lifts the light in quieter passages
+  uniform float uLookBeat; // beats since the look on air began (BLADES arrives in steps)
+  uniform float uExit;     // 0..1 over the beat before an auto look change (BLADES folds flat)
   float gFan;              // variant of the look being drawn now (the layer gets the other one)
   varying vec2 vUv;
 
@@ -106,7 +123,14 @@ const fragmentShader = /* glsl */ `
   //  Spectrum: a gradient over neighbouring laser hues that rotates with the music.
   //  Rave: the whole look snaps to a contrasting pair (three hues apart on the wheel) and the
   //        beams alternate between them; a new pair every bar, every beat in drops.
+  //  Split (a contrasting pair such as pink and cyan): the blend's midpoint would be grey, so a
+  //        beam the look blends takes one colour or the other, alternating beam by beam
+  //        (mirrors paletteColor() in core/settings.ts). Beams in a pure colour keep it.
   vec3 beamCol(vec3 pal, float f, float i) {
+    vec3 ab = uColB - uColA;
+    float t = dot(pal - uColA, ab) / max(dot(ab, ab), 1e-4);
+    vec3 pick = t > 0.02 && t < 0.98 ? (mod(i, 2.0) < 0.5 ? uColA : uColB) : pal;
+    pal = mix(pal, pick, uSplit);
     vec3 spec = laserHue(uHue + f * 0.3);
     float n = uEnergy > 0.8 ? uBeatCount : floor(uBeatCount / 4.0);
     float k = mod(n * 3.0 + floor(hash(vec2(n, 3.1)) * 2.0), 7.0); // moves 3 or 4 places: always a new pair
@@ -115,6 +139,7 @@ const fragmentShader = /* glsl */ `
   }
 
   // Light from one ray starting at o heading along unit dir.
+  float gRestW;            // at-rest core half-width (no kick or drop swell): sizes the halo
   vec3 beam(vec2 p, vec2 o, vec2 dir, float width, vec3 col, float gain) {
     vec2 d = p - o;
     float t = dot(d, dir);
@@ -128,16 +153,19 @@ const fragmentShader = /* glsl */ `
     // Then scattering through haze, falling off from the core's edge outward: a tight scatter
     // right around it, a wide soft scatter and a faint wash that tints the room. All are
     // strongest near the emitter (forward scatter) and follow the smoke, so the glow billows
-    // and shadows along the beam.
+    // and shadows along the beam. The tight halo is sized from the at-rest width: a thicker
+    // core on the kick does not also spread a wider halo, which made kicks read as blur.
     float edge = max(dist - w, 0.0);
     float near = exp(-t * 0.7);
-    float tight = exp(-edge / (w * 2.5)) * 0.35;
-    float wide = exp(-edge / 0.045) * (0.05 + 0.08 * near);
-    float wash = exp(-dist / 0.3) * 0.012 * (0.5 + near);
+    float tight = exp(-edge / (gRestW * 1.6 * (1.0 + t * 0.12))) * 0.25;
+    float wide = exp(-edge / 0.035) * (0.03 + 0.05 * near);
+    float wash = exp(-dist / 0.3) * 0.006 * (0.5 + near);
     float atten = exp(-t * 0.18);
     float visible = mix(0.5, 1.0, gHaze);          // the core itself is seen through the smoke too
-    vec3 c = col * (core * 1.6 * visible + (tight + wide + wash) * gHaze)
-           + vec3(1.0) * hot * visible * (0.7 - 0.45 * uSpectrum); // white-hot centre (less in spectrum palettes)
+    // A thin hot line in the middle of the core, mostly the beam's own colour: a white centre
+    // this wide washed every beam out to pastel.
+    vec3 c = col * (core * 1.6 * visible + ((tight + wide) * uGlow + wash * uHaze) * gHaze)
+           + mix(col, vec3(1.0), 0.3) * hot * visible * (0.25 - 0.15 * uSpectrum);
     // While a beam draws itself out (the opening), it ends at uReach with a hot spark at its head.
     float reachFade = 1.0 - smoothstep(uReach - 0.3, uReach, t);
     vec3 tip = (col + vec3(0.8)) * exp(-pow((t - uReach) / 0.05, 2.0)) * exp(-dist * dist / (w * w * 9.0)) * step(uReach, 3.9) * 2.5;
@@ -169,7 +197,7 @@ const fragmentShader = /* glsl */ `
     float t = dot(d, dir);
     float dist = abs(d.x * dir.y - d.y * dir.x);
     float w = width * (0.15 + t * 0.6);           // opens up as it travels
-    return col * exp(-(dist * dist) / (w * w)) * smoothstep(0.0, 0.25, t) * exp(-t * 0.5) * gain;
+    return col * exp(-(dist * dist) / (w * w)) * smoothstep(0.0, 0.25, t) * exp(-t * 0.5) * gain * 0.5 * uHaze;
   }
 
   // Glowing line segment a..b (used for the prism outline).
@@ -177,7 +205,7 @@ const fragmentShader = /* glsl */ `
     vec2 pa = p - a, ba = b - a;
     float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
     float d = length(pa - ba * h);
-    return (col + vec3(0.5)) * exp(-(d * d) / (width * width)) + col * exp(-d / (width * 3.0)) * 0.08;
+    return (col + vec3(0.5)) * exp(-(d * d) / (width * width)) + col * exp(-d / (width * 3.0)) * 0.08 * uGlow;
   }
 
   // Beam i of n is lit at the current density. Beams light from the centre outward (same
@@ -198,8 +226,43 @@ const fragmentShader = /* glsl */ `
   vec3 source(vec2 p, vec2 o, vec3 col, float gain) {
     float r = length(p - o);
     // Aperture sparkle, plus a cloud of lit smoke around the emitter.
-    vec3 fog = col * (0.003 / (r + 0.01) * exp(-r * 4.0) + 0.05 * exp(-r * 3.0) * gHaze);
+    vec3 fog = col * (0.003 / (r + 0.01) * exp(-r * 4.0) + 0.03 * exp(-r * 3.0) * gHaze) * uHaze;
     return (fog + vec3(1.0) * exp(-r * 90.0)) * gain;
+  }
+
+  // One blade: a beam scanned fast across a narrow angle, seen through haze as a solid wedge of
+  // light from apex o along dir, half-angle h. The light is densest where the sheet is narrow,
+  // so the apex burns white and the far end settles to the pure colour; the scan slows to turn
+  // at each side, so both edges are brighter lines (edgeCol). lines (0..1) shows the sheet as
+  // its separate passes, the way a slower scan reads.
+  vec3 blade(vec2 p, vec2 o, vec2 dir, float h, float w, vec3 fillCol, vec3 edgeCol, float lines, float gain) {
+    vec2 d = p - o;
+    float r = length(d);
+    float phi = atan(d.x * dir.y - d.y * dir.x, dot(d, dir)); // angle off the blade's axis
+    float m = r * sin(clamp(h - abs(phi), -1.5, 1.5));        // distance inside the nearer edge, < 0 outside
+    float ew = w * (1.0 + r * 0.3);                           // edge line half-width, diverging a little
+    float inside = smoothstep(-ew * 0.5, ew * 0.5, m);
+    float vis = mix(0.55, 1.1, gHaze);                        // seen through the smoke
+    // Light gathered toward the apex, fitted to a filmed sheet: white to r ~0.15, cyan by 0.25,
+    // the pure colour from ~0.5, half that level at the far edge (1/r spreading plus forward scatter).
+    float ra = r + 0.01;
+    float conc = 0.5 / ra + 0.3 / (ra * ra);
+    // White-hot toward the apex: the colour itself goes white there (an added white would be
+    // outweighed by the colour's own peak in the hue-keeping tone map).
+    float hot = smoothstep(0.3, 0.05, r) * (0.95 - 0.45 * uSpectrum);
+    // Separate passes: seven thin lines at even angles across the wedge (they merge near the apex).
+    float gapA = h / 3.0;
+    float ld = abs(fract((phi + h) / gapA + 0.5) - 0.5) * gapA * r;
+    float body = mix(1.0, exp(-ld * ld / (w * w * 1.5)) * 1.5 + 0.1, lines);
+    float edgeLine = exp(-pow((m - ew) / ew, 2.0));
+    vec3 c = (mix(fillCol, vec3(1.0), hot) * body * inside + mix(edgeCol, vec3(1.0), hot) * edgeLine * 1.3) * conc * vis;
+    // Scatter: a halo hugging the sheet (brightest by the apex), and a wide wash that lights the
+    // room in its colour. A sheet carries far more light than a single beam, so its wash is
+    // stronger than beam()'s.
+    float outside = max(-m, 0.0);
+    c += fillCol * exp(-outside / (0.02 + 0.04 * r)) * 0.25 * min(conc, 4.0) * (1.0 - inside) * uGlow * gHaze;
+    c += fillCol * exp(-outside / 0.8) * 0.24 * uHaze * (0.35 + 0.5 * gHaze); // even room light, a little billow
+    return c * gain; // no forward cut: the wash fades smoothly behind the apex, a cut would show as a seam
   }
 
   // Chase: alternate beams switch off on alternate beats when energy is high.
@@ -302,6 +365,36 @@ const fragmentShader = /* glsl */ `
         acc += sheet(p, o, vec2(cos(sa), sin(sa)), 0.35, beamCol(base, 0.5, 60.0 + float(s)), smoothstep(0.45, 0.9, uBass) * 0.35);
         acc += source(p, o, beamCol(base, float(s) * 0.5, float(s)), 1.2 + uBeat);
       }
+    } else if (pat == 6) {
+      // BLADES: six solid sheets of light with white-hot apexes near the centre: an X from two
+      // points just above and below it, and a blade pointing in from each side. A new look
+      // arrives in steps (mirrors bladeEntry() in core/choreo.ts: the lower pair on the beat,
+      // the side pair on the half beat, the upper pair on the next beat) and the X folds flat
+      // as the look ends (uExit) or as tension builds (uSpread). The other variation shows the
+      // sheets as their separate scan lines.
+      vec2 c = vec2(uPointer.x * 0.3, uPointer.y * 0.2);
+      float sideX = 0.35 * min(aspect, 1.78) / 1.78;
+      float fold = mix(0.05, 1.0, uSpread) * (1.0 - 0.95 * uExit);
+      float elev = 0.72 * fold;                                // the diagonals' angle above horizontal
+      float open = mix(0.6, 1.0, smoothstep(0.2, 0.8, uEnergy)) * mix(0.3, 1.0, fold) * (1.0 + 0.12 * uBeat * uPulse);
+      for (int s = 0; s < 2; s++) {
+        float sd = s == 0 ? -1.0 : 1.0;
+        for (int k = 0; k < 3; k++) {
+          float i = float(k);
+          // Left fixture: upper, side, lower blade in angle order; the right one is its mirror.
+          float tier = s == 0 ? 1.0 - i : i - 1.0;            // 1 upper, 0 side, -1 lower
+          float g = lit(i, 3.0) * chase(i) * step((tier + 1.0) * 0.5, uLookBeat);
+          if (g < 0.001) continue;
+          vec2 o = c + (tier == 0.0 ? vec2(sd * sideX, 0.0) : vec2(0.0, tier * 0.045));
+          float a = (s == 0 ? PI - tier * elev : tier * elev) + uOff[s * 3 + k] * 0.3
+                  + sin(uTime * (1.3 + 9.0 * uBuild) + i + float(s) * 3.0) * 0.03 * uBuild;
+          float h = (tier == 0.0 ? 0.15 : 0.18) * open;
+          float f = (float(s) * 3.0 + i) / 5.0;
+          vec3 col = beamCol(tier == 0.0 ? mix(cA, cB, 0.35) : cA, f, i + float(s) * 3.0); // side blades lean to the accent
+          acc += blade(p, o, vec2(cos(a), sin(a)), h, w, col, beamCol(cB, f, i + float(s) * 3.0 + 30.0), gFan, g);
+          acc += source(p, o, col, 0.4 * g);
+        }
+      }
     } else {
       // CHEVRON: emitters in a row below centre. Each throws a V upward and splays two beams
       // down and outward. Breakdowns light only the middle emitter; builds add the others.
@@ -332,10 +425,14 @@ const fragmentShader = /* glsl */ `
   void main() {
     float aspect = uRes.x / uRes.y;
     vec2 p = (vUv - 0.5) * vec2(2.0 * aspect, 2.0);
-    // Core half-width in output pixels (about 2.5, wider on the kick), so beams look the same
-    // at any resolution and render scale; the scattering in beam() falls off from the core's edge.
-    float w = 2.0 / uOutH * (2.5 + uBeat * 1.0) * (1.0 + 0.8 * uImpact);
-    gHaze = smoke(p, uTime) * (1.0 + 0.6 * uBuild); // the room fills with smoke before a drop
+    // Core half-width in output pixels (2.5, wider on the kick and at a drop when Pulse is on), so
+    // beams look the same at any resolution and render scale; the scattering in beam() falls off
+    // from the core's edge.
+    gRestW = 2.0 / uOutH * 2.5;
+    float w = gRestW * (1.0 + uBeat * 0.4 * uPulse) * (1.0 + 0.4 * uImpact * uImpactGain * uPulse);
+    // Smoke off: even air at about the smoke's average density (and no fbm cost).
+    float sm = uSmoke > 0.001 ? mix(0.65, smoke(p, uTime), uSmoke) : 0.65;
+    gHaze = sm * (1.0 + 0.6 * uBuild);             // the room fills with smoke before a drop
     gFan = uVariant;
     vec3 acc = look(uPattern, p, aspect, w, uColA, uColB);
     if (uLayer >= 0 && uLayerGain > 0.001) {
@@ -345,18 +442,24 @@ const fragmentShader = /* glsl */ `
 
     // Drop impact: a shockwave ring racing out from the centre through the smoke, and one
     // soft bloom of the whole room. One flash per drop, well under the 3 Hz safety limit.
-    if (uImpact > 0.001) {
+    if (uImpact * uShock > 0.001) {
       float r = length(p - vec2(0.0, -0.1));
       float R = (1.0 - uImpact) * 2.8 + 0.05;
       float ring = exp(-pow((r - R) / (0.02 + 0.07 * (1.0 - uImpact)), 2.0));
-      acc += (mix(uColA, vec3(1.0), 0.5) * ring * (0.5 + gHaze) * 1.6 + vec3(1.0) * gHaze * 0.35 * uImpact * uImpact) * uImpact;
+      acc += (mix(uColA, vec3(1.0), 0.5) * ring * (0.5 + gHaze) * 1.6 + vec3(1.0) * gHaze * 0.35 * uImpact * uImpact) * uImpact * uImpactGain * uShock;
     }
 
     // Haze is applied per beam (gHaze in beam()); fine grain adds texture to the smoke.
-    float grain = 0.9 + 0.1 * noise(p * 9.0 - uTime * 0.25);
+    float grain = 1.0 - uSmoke * (0.1 - 0.1 * noise(p * 9.0 - uTime * 0.25));
     vec3 c = acc * grain * (0.55 + 0.6 * uLevel + 0.35 * uBeat + 0.35 * uVocal * (1.0 - uEnergy)) * uBright;
 
-    c = vec3(1.0) - exp(-c * 1.4);                  // filmic-ish tone map, no clipping
+    // Filmic-ish tone map, no clipping. Mapping each channel on its own squeezes the strongest
+    // channel hardest and drifts bright colours toward white, so map the brightest channel and
+    // scale the others with it (hue and saturation kept). A little of the per-channel curve
+    // stays so that only where light piles up (overlaps, the apex) does it burn toward white.
+    float peak = max(max(c.r, c.g), c.b);
+    vec3 keepHue = c * ((1.0 - exp(-peak * 1.4)) / max(peak, 1e-4));
+    c = mix(keepHue, vec3(1.0) - exp(-c * 1.4), 0.08);
     c += (hash(gl_FragCoord.xy + uTime) - 0.5) / 255.0; // dither against banding
     gl_FragColor = vec4(max(c, 0.0), 1.0);
   }
@@ -380,6 +483,7 @@ export class Photon {
   private colB: [number, number, number] = [1, 1, 1];
   private spectrum = 0;
   private scramble = 0;
+  private split = 0;
   private hue = 0;
   private lastBeatCount = 0;
   private lastSwitchTime = 0;
@@ -399,6 +503,13 @@ export class Photon {
   private sectionSeen = NaN;
   private stage: 'intro' | 'build' | 'show' = 'show';
   private spin = 0;
+  /** The look on air (pattern and cue number) and the beat it began on. */
+  private lookPattern = 0;
+  private lookCue = 0;
+  private lookStart = 0;
+  /** Operator effect toggles, and their on-screen levels cross-fading toward them. */
+  private effects: Effects = { ...DEFAULT_SETTINGS.effects };
+  private effectLevel: Record<Effect, number> = { glow: 1, haze: 1, smoke: 1, pulse: 1, shockwave: 1 };
 
   constructor() {
     this.u = {
@@ -420,6 +531,7 @@ export class Photon {
       uPan: { value: 0 },
       uSpectrum: { value: 0 },
       uScramble: { value: 0 },
+      uSplit: { value: 0 },
       uHue: { value: 0 },
       uDensity: { value: 1 },
       uLayer: { value: -1 },
@@ -429,8 +541,16 @@ export class Photon {
       uSpread: { value: 1 },
       uBuild: { value: 0 },
       uImpact: { value: 0 },
+      uImpactGain: { value: 1 },
       uSpin: { value: 0 },
       uVocal: { value: 0 },
+      uLookBeat: { value: 99 },
+      uExit: { value: 0 },
+      uGlow: { value: 1 },
+      uHaze: { value: 1 },
+      uSmoke: { value: 1 },
+      uPulse: { value: 1 },
+      uShock: { value: 1 },
     };
     this.material = new THREE.ShaderMaterial({
       uniforms: this.u,
@@ -447,8 +567,14 @@ export class Photon {
     this.colB = [...PALETTES[0].b];
   }
 
+  /** Which atmosphere layers to draw (operator setting). Each fades in or out over about 150 ms. */
+  setEffects(e: Effects): void {
+    this.effects = { ...e };
+  }
+
   /** Back to the first pattern and time zero, so a replayed track gets the same show. */
   reset(): void {
+    for (const k of EFFECTS) this.effectLevel[k] = this.effects[k] ? 1 : 0;
     this.time = 0;
     this.pattern = 0;
     this.pendingPattern = 0;
@@ -467,6 +593,9 @@ export class Photon {
     this.sectionSeen = NaN;
     this.stage = 'show';
     this.spin = 0;
+    this.lookPattern = 0;
+    this.lookCue = 0;
+    this.lookStart = 0;
     this.motionEngine.reset();
   }
 
@@ -573,12 +702,21 @@ export class Photon {
         this.fade = Math.min(1, this.fade + dt * 6);
       }
     }
-    let g = beatsLive ? gate(b, this.energy, a.bpm, auto ? this.nextChange : Infinity) : 1;
+    // A new look on air: note the beat it began on (looks change on the beat, so the whole
+    // beat), which steps like BLADES' entry count from. Pure in beat position, so replays match.
+    if (this.pattern !== this.lookPattern || this.cue !== this.lookCue) {
+      this.lookPattern = this.pattern;
+      this.lookCue = this.cue;
+      this.lookStart = Math.floor(b);
+    }
+    // Over bass stabs the light punches on each stab; elsewhere it blinks on the grid (gate()).
+    const change = auto ? this.nextChange : Infinity;
+    let g = !beatsLive ? 1 : a.stabPassage > 0 ? stabGate(b, change, a.stab, a.vocal) : gate(b, this.energy, a.bpm, change);
     if (dropGap(a.toDrop)) g = 0; // every drop lands out of half a beat of black, whatever the look
     this.gateLevel += (g - this.gateLevel) * (1 - Math.exp(-dt * 60)); // ~1 frame soften, no flicker
 
-    // Palette: auto-cycle every 16 bars, crossfading colours smoothly.
-    this.palette = paletteSetting >= 0 ? paletteSetting : Math.floor(a.beatCount / 64) % PALETTES.length;
+    // Palette: auto-cycle every 8 bars (autoPalette), crossfading colours smoothly.
+    this.palette = paletteSetting >= 0 ? paletteSetting : autoPalette(a.beatCount);
     const pal = PALETTES[this.palette];
     const k = 1 - Math.exp(-dt * 2);
     for (let i = 0; i < 3; i++) {
@@ -587,6 +725,7 @@ export class Photon {
     }
     this.spectrum += (pal.spectrum - this.spectrum) * k;
     this.scramble += (pal.scramble - this.scramble) * k;
+    this.split += (pal.split - this.split) * k;
     // Rainbow rotation: drifts faster with energy; in Rave it also jumps on every beat.
     this.hue += dt * 0.04 * (1 + a.energy * 2);
     if (a.beatCount !== this.lastBeatCount) {
@@ -641,8 +780,12 @@ export class Photon {
     }
     u.uBuild.value = a.build;
     u.uImpact.value = a.impact;
+    u.uImpactGain.value = a.dropWeight;
     u.uSpin.value = this.spin;
     u.uVocal.value = a.vocal;
+    // With no beats coming in, a look shows whole and holds still.
+    u.uLookBeat.value = beatsLive ? b - this.lookStart : 99;
+    u.uExit.value = auto && beatsLive ? lookExit(this.nextChange - b) : 0;
 
     // Superposition: in drops a second look runs on top of the first. It swaps in only while
     // faded out, so a layer never jumps from one look to another on screen. In the opening,
@@ -664,7 +807,16 @@ export class Photon {
     u.uPan.value = this.motionEngine.pan;
     u.uSpectrum.value = this.spectrum;
     u.uScramble.value = this.scramble;
+    u.uSplit.value = this.split;
     u.uHue.value = this.hue;
+
+    const fk = 1 - Math.exp(-dt * 20);
+    for (const k of EFFECTS) {
+      const target = this.effects[k] ? 1 : 0;
+      const v = this.effectLevel[k] + (target - this.effectLevel[k]) * fk;
+      this.effectLevel[k] = Math.abs(target - v) < 0.002 ? target : v; // land exactly, so "off" is fully off
+      u[EFFECT_UNIFORMS[k]].value = this.effectLevel[k];
+    }
   }
 
   dispose(): void {

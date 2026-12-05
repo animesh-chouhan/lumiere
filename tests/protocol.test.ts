@@ -30,6 +30,21 @@ describe('parseMessage', () => {
     expect(parseMessage({ type: 'settings', settings: old })).toEqual({ type: 'settings', settings: DEFAULT_SETTINGS });
   });
 
+  it('defaults effects when missing, partial or malformed', () => {
+    const { effects: _omit, ...old } = DEFAULT_SETTINGS;
+    expect(parseMessage({ type: 'settings', settings: old })).toEqual({ type: 'settings', settings: DEFAULT_SETTINGS });
+    expect(parseMessage({ type: 'settings', settings: { ...DEFAULT_SETTINGS, effects: 'off' } }))
+      .toEqual({ type: 'settings', settings: DEFAULT_SETTINGS });
+    const partial = parseMessage({ type: 'settings', settings: { ...DEFAULT_SETTINGS, effects: { glow: false, haze: 0, extra: true } } });
+    expect(partial).toEqual({ type: 'settings', settings: { ...DEFAULT_SETTINGS, effects: { ...DEFAULT_SETTINGS.effects, glow: false } } });
+  });
+
+  it('round-trips every effect switched off', () => {
+    const effects = { glow: false, haze: false, smoke: false, pulse: false, shockwave: false };
+    expect(parseMessage({ type: 'settings', settings: { ...DEFAULT_SETTINGS, effects } }))
+      .toEqual({ type: 'settings', settings: { ...DEFAULT_SETTINGS, effects } });
+  });
+
   it('clamps out-of-range settings', () => {
     const msg = parseMessage({ type: 'settings', settings: { ...DEFAULT_SETTINGS, intensity: 9, pattern: 99, bpm: 5 } });
     expect(msg).toEqual({ type: 'settings', settings: { ...DEFAULT_SETTINGS, intensity: 1.5, pattern: PATTERNS.length - 1, bpm: 60 } });

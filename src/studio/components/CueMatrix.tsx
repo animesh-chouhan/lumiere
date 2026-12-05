@@ -38,6 +38,14 @@ function glyph(pattern: number): Seg[] {
     // TWIN: two emitters whose rays cross
     for (let i = 0; i < 8; i++) ray(22, 18, i * 45 + 10, 26, 0);
     for (let i = 0; i < 8; i++) ray(42, 18, i * 45 - 10, 26, 1);
+  } else if (pattern === 6) {
+    // BLADES: solid wedges (drawn as a few rays each), an X and a blade in from each side
+    const wedge = (x: number, y: number, deg: number, half: number, len: number, t: number) => {
+      for (let k = 0; k < 4; k++) ray(x, y, deg - half + (k / 3) * half * 2, len, t);
+    };
+    for (const [deg, y] of [[41, 16.5], [139, 16.5], [221, 19.5], [319, 19.5]]) wedge(32, y, deg, 10, 26, 0);
+    wedge(21, 18, 180, 8, 21, 1);
+    wedge(43, 18, 0, 8, 21, 1);
   } else {
     // CHEVRON: a row of V shapes
     for (const x of [12, 32, 52]) {
@@ -56,7 +64,7 @@ function Glyph({ pattern, palette }: { pattern: number; palette: number }) {
   return (
     <svg className="glyph" viewBox="0 0 64 36" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
       {GLYPHS[pattern].map((s, i) => (
-        <line key={i} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke={rgb(paletteColor(pal, s.t))} />
+        <line key={i} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke={rgb(paletteColor(pal, s.t, i))} />
       ))}
     </svg>
   );
@@ -140,7 +148,7 @@ export function CueMatrix({ pattern, palette, onAir, onSelect }: CueMatrixProps)
         <button
           className={`head row-head ${palette === -1 ? 'active' : ''}`}
           aria-pressed={palette === -1}
-          title="Auto-cycle palettes every 16 bars (key P steps through)"
+          title="Auto-cycle palettes every 8 bars (key P steps through)"
           onClick={() => onSelect({ palette: -1 })}
         >
           <span className="head-name">AUTO PAL</span>

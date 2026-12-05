@@ -69,6 +69,7 @@ renderer.domElement.addEventListener('webglcontextrestored', () => {
 function applySettings(s: ShowSettings): void {
   settings = s;
   audio.apply(s);
+  photon.setEffects(s.effects);
   applyRenderSize();
 }
 applySettings(settings);

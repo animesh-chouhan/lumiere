@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { analyzeStructure, beatAt, estimateTempo, harmonicFrames, musicAt, rise, timeOfBeat } from '../src/core/structure';
-import { buildSpread, dropGap, impactLook, introLook } from '../src/core/choreo';
+import { buildSpread, dropGap, impactLook, introLook, MAX_FLASH_HZ, stabGate } from '../src/core/choreo';
+import { STAB_GAP } from '../src/core/structure';
 
 const FPS = 60;
 
@@ -28,6 +29,40 @@ function track(bpm = 128, introBars = 8, firstBeat = 0.3) {
     level[i] = loud ? 0.5 + 0.4 * kick : 0.15;
   }
   return { env: { bass, mid, high, level }, period, drop1, breakAt, drop2, end };
+}
+
+/**
+ * Intro, a drop, eight bars of bass stabs over an empty beat (a rap over stop-start 808s),
+ * then a second drop. One stab opens each bar of the stab passage; the third bar has a second
+ * stab an eighth note later, too close to the first to count separately.
+ */
+function stabTrack(bpm = 140, firstBeat = 0.3) {
+  const period = 60 / bpm;
+  const drop1 = firstBeat + 8 * 4 * period;
+  const stabsAt = drop1 + 16 * 4 * period;
+  const drop2 = stabsAt + 8 * 4 * period;
+  const end = drop2 + 8 * 4 * period;
+  const n = Math.ceil(end * FPS);
+  const bass = new Float32Array(n), mid = new Float32Array(n), high = new Float32Array(n), level = new Float32Array(n);
+  const stabBeat0 = Math.round((stabsAt - firstBeat) / period);
+  for (let i = 0; i < n; i++) {
+    const t = i / FPS;
+    const beat = (t - firstBeat) / period;
+    const ph = ((beat % 1) + 1) % 1;
+    const half = (ph * 2) % 1;
+    const loud = (t >= drop1 && t < stabsAt) || t >= drop2;
+    const kick = Math.exp(-ph * 12);
+    let stab = 0;
+    if (t >= stabsAt && t < drop2) {
+      const k = Math.floor(beat) - stabBeat0;
+      if (k % 4 === 0) stab = k === 8 && ph >= 0.5 ? Math.exp(-(ph - 0.5) * 12) : Math.exp(-ph * 12);
+    }
+    bass[i] = loud ? 0.1 + 0.9 * kick : 0.01 + 0.9 * stab;
+    mid[i] = loud ? 0.3 + 0.2 * Math.exp(-Math.abs(ph - 0.5) * 20) : 0.15;
+    high[i] = 0.1 + 0.5 * Math.exp(-half * 15);
+    level[i] = loud ? 0.5 + 0.4 * kick : 0.15 + 0.3 * stab;
+  }
+  return { env: { bass, mid, high, level }, period, drop1, stabsAt, drop2, end };
 }
 
 describe('tempo', () => {
@@ -129,6 +164,64 @@ describe('musicAt', () => {
   });
 });
 
+describe('drop weight', () => {
+  it('a drop out of a long intro is full weight; the beat back after a one-bar cut is about half', () => {
+    const t = track(128);
+    const s = analyzeStructure(t.env, FPS);
+    expect(s.dropWeight).toHaveLength(2);
+    expect(s.dropWeight[0]).toBeCloseTo(1, 5);
+    expect(s.dropWeight[1]).toBeLessThan(0.5);
+    expect(s.dropWeight[1]).toBeGreaterThanOrEqual(0.45);
+    // The impact keeps its shape (the shockwave still starts at the centre); the weight says how hard it hits.
+    const first = musicAt(s, t.drop1 + 0.02, FPS);
+    expect(first.dropWeight).toBeCloseTo(1, 5);
+    const back = musicAt(s, t.drop2 + 0.02, FPS);
+    expect(back.impact).toBeGreaterThan(0.9);
+    expect(back.dropWeight).toBe(s.dropWeight[1]);
+    expect(musicAt(s, 0, FPS).dropWeight).toBe(1);
+  });
+
+  it('eight bars without the full bass make the next drop a full one again', () => {
+    const s = analyzeStructure(stabTrack().env, FPS);
+    expect(s.dropWeight[s.dropWeight.length - 1]).toBeCloseTo(1, 5);
+  });
+});
+
+describe('stabs', () => {
+  const t = stabTrack(140);
+  const s = analyzeStructure(t.env, FPS);
+
+  it('finds one stab per bar in the stab passage, and none in the drops', () => {
+    // The stab right where the drop stops reads as the drop's last kick, so the passage (and
+    // its stabs) starts on the next beat: bars 1..7.
+    expect(s.stabs).toHaveLength(7);
+    for (let k = 1; k < 8; k++) expect(s.stabs[k - 1]).toBeCloseTo(t.stabsAt + k * 4 * t.period, 1);
+    for (const x of s.stabs) expect(x > t.stabsAt && x < t.drop2).toBe(true);
+  });
+
+  it('never puts two stabs closer than the flash limit allows', () => {
+    expect(STAB_GAP).toBeGreaterThanOrEqual(1 / MAX_FLASH_HZ - 1e-9);
+    for (let k = 1; k < s.stabs.length; k++) expect(s.stabs[k] - s.stabs[k - 1]).toBeGreaterThanOrEqual(STAB_GAP - 1e-9);
+  });
+
+  it('the envelope jumps on a stab and falls back within a beat', () => {
+    const at = musicAt(s, s.stabs[1] + 0.01, FPS);
+    expect(at.stabPassage).toBe(true);
+    expect(at.stab).toBeGreaterThan(0.9);
+    const after = musicAt(s, s.stabs[1] + t.period, FPS);
+    expect(after.stabPassage).toBe(true);
+    expect(after.stab).toBeLessThan(0.15);
+    const drop = musicAt(s, t.drop1 + 8 * t.period, FPS);
+    expect(drop.stabPassage).toBe(false);
+    expect(drop.stab).toBe(0);
+  });
+
+  it('a break without bass hits is not a stab passage', () => {
+    const plain = analyzeStructure(track(128).env, FPS);
+    expect(plain.stabs).toHaveLength(0);
+  });
+});
+
 describe('harmonicFrames', () => {
   it('scores a sung note (harmonics) above noise', () => {
     const sr = 22050;
@@ -169,6 +262,13 @@ describe('drop choreography', () => {
     expect(dropGap(0.8)).toBe(false);
     expect(dropGap(0)).toBe(false);
     expect(dropGap(Infinity)).toBe(false);
+  });
+
+  it('over stabs the light punches to full and falls back to a base that rises with the vocal', () => {
+    expect(stabGate(10.2, 16, 1, 0)).toBe(1);
+    expect(stabGate(10.2, 16, 0, 0)).toBeCloseTo(0.2, 5);
+    expect(stabGate(10.2, 16, 0, 1)).toBeCloseTo(0.7, 5);
+    expect(stabGate(15.7, 16, 1, 1)).toBe(0); // dark just before a look change
   });
 
   it('the first drop is a burst, and later drops vary', () => {

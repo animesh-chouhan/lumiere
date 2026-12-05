@@ -183,6 +183,17 @@ export class Photon {
     this.colB = [...PALETTES[0].b];
   }
 
+  /** Back to the first pattern and time zero, so a replayed track gets the same show. */
+  reset(): void {
+    this.time = 0;
+    this.pattern = 0;
+    this.pendingPattern = 0;
+    this.fading = false;
+    this.fade = 0;
+    this.lastSwitchBeat = 0;
+    this.lastSwitchTime = 0;
+  }
+
   resize(width: number, height: number): void {
     (this.u.uRes.value as THREE.Vector2).set(width, height);
   }
@@ -200,6 +211,7 @@ export class Photon {
     let want = patternSetting;
     if (want < 0) {
       want = this.pendingPattern;
+      if (a.beatCount < this.lastSwitchBeat) this.lastSwitchBeat = a.beatCount; // beat counter restarted
       const byBeats = a.beatCount - this.lastSwitchBeat >= 32;
       const byTime = this.time - this.lastSwitchTime > 40;
       if ((byBeats || byTime) && !this.fading) {

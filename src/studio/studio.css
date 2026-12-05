@@ -59,3 +59,8 @@ kbd { border: 1px solid var(--line); border-radius: 3px; padding: 0 5px; font-si
   background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
   background-size: 25% 25%;
 }
+.file { display: inline-block; margin-bottom: 8px; }
+.file input { display: none; }
+.file span { display: inline-block; border: 1px solid var(--accent); color: var(--accent); padding: 7px 12px; border-radius: 4px; cursor: pointer; }
+.check { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); margin-left: 6px; }
+.meter.progress .fill { background: var(--ok); transition: none; }

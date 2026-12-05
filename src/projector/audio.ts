@@ -1,6 +1,8 @@
 import { AutoGain, OnsetDetector } from '../core/beat';
 import type { MicState } from '../core/protocol';
 import type { AudioSource } from '../core/settings';
+import { lastOnsetIndex, ANALYSIS_FPS } from '../core/trackAnalysis';
+import { TrackPlayer } from './track';
 
 /** Per-frame audio features. All bands normalized 0..1. */
 export interface AudioFrame {
@@ -32,7 +34,9 @@ export class AudioEngine {
   private synthBeats = 0;
   micGain = 1;
 
-  private ctx: AudioContext | null = null;
+  // Created up front (suspended until a click in this window) so the music file can be decoded at once.
+  private ctx: AudioContext = new AudioContext();
+  readonly track = new TrackPlayer(this.ctx);
   private stream: MediaStream | null = null;
   private analyser: AnalyserNode | null = null;
   private spectrum: Float32Array<ArrayBuffer> | null = null;
@@ -46,16 +50,23 @@ export class AudioEngine {
     this.synthBpm = bpm;
     this.micGain = micGain;
     if (source === this.source) return;
+    const prev = this.source;
     this.source = source;
+    if (prev === 'track') this.track.pause();
+    if (prev === 'mic') this.stopMic();
     if (source === 'mic') void this.startMic();
-    else this.stopMic();
+  }
+
+  get audioContextRunning(): boolean {
+    return this.ctx.state === 'running';
   }
 
   /** Call from a user gesture in this window: browsers keep audio suspended until one happens. */
   resumeFromGesture(): void {
-    if (this.ctx && this.ctx.state !== 'running') {
+    if (this.ctx.state !== 'running') {
       void this.ctx.resume().then(() => {
-        if (this.micState === 'needs-click' && this.ctx?.state === 'running') this.micState = 'active';
+        if (this.micState === 'needs-click' && this.ctx.state === 'running') this.micState = 'active';
+        this.track.unblock();
       });
     }
     if (this.source === 'mic' && (this.micState === 'denied' || this.micState === 'error')) void this.startMic();
@@ -73,7 +84,6 @@ export class AudioEngine {
         return;
       }
       this.stream = stream;
-      this.ctx ??= new AudioContext();
       const analyser = this.ctx.createAnalyser();
       analyser.fftSize = 2048;
       analyser.smoothingTimeConstant = 0.5;
@@ -105,9 +115,36 @@ export class AudioEngine {
 
   update(dt: number, timeSec: number): AudioFrame {
     dt = Math.min(Math.max(dt, 0), 0.1);
-    if (this.source === 'mic' && this.micState === 'active' && this.analyser) this.updateMic(dt, timeSec);
-    else this.updateSynthetic(dt);
+    this.track.tick();
+    if (this.source === 'track' && this.track.analysis && this.track.playing) this.updateTrack(dt);
+    else if (this.source === 'mic' && this.micState === 'active' && this.analyser) this.updateMic(dt, timeSec);
+    else {
+      this.updateSynthetic(dt);
+      if (this.source === 'track') {
+        // Music file loaded but not playing: keep a calm idle look rather than a dead screen.
+        const f = this.frame;
+        f.beat *= 0.25;
+        f.energy *= 0.3;
+        f.level *= 0.4;
+      }
+    }
     return this.frame;
+  }
+
+  private updateTrack(dt: number): void {
+    const f = this.frame;
+    const a = this.track.analysis!;
+    const t = this.track.position;
+    const i = Math.min(a.level.length - 1, Math.max(0, Math.floor(t * ANALYSIS_FPS)));
+    f.bass = a.bass[i];
+    f.mid = a.mid[i];
+    f.high = a.high[i];
+    f.level = smooth(f.level, a.level[i], 20, dt);
+    f.energy = a.energy[i];
+    const k = lastOnsetIndex(a.onsets, t);
+    f.beatCount = k + 1;
+    f.beat = k >= 0 ? Math.exp(-(t - a.onsets[k]) * 6) : 0;
+    f.bpm = a.bpm;
   }
 
   private updateSynthetic(dt: number): void {
@@ -135,7 +172,7 @@ export class AudioEngine {
     const wave = this.wave!;
     analyser.getFloatFrequencyData(spec);
     analyser.getFloatTimeDomainData(wave);
-    const hzPerBin = (this.ctx?.sampleRate ?? 48000) / analyser.fftSize;
+    const hzPerBin = this.ctx.sampleRate / analyser.fftSize;
     const band = (lo: number, hi: number) => {
       const a = Math.max(1, Math.floor(lo / hzPerBin)), b = Math.min(spec.length - 1, Math.ceil(hi / hzPerBin));
       let sum = 0;

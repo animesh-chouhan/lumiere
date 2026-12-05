@@ -12,7 +12,7 @@ export const PALETTES = [
   { name: 'Violet', a: [0.5, 0.15, 1.0], b: [1.0, 0.45, 0.9] },
 ] as const;
 
-export type AudioSource = 'synthetic' | 'mic';
+export type AudioSource = 'synthetic' | 'mic' | 'track';
 
 export interface ShowSettings {
   /** Pattern index into PATTERNS, or -1 to auto-cycle every 8 bars. */
@@ -26,6 +26,9 @@ export interface ShowSettings {
   bpm: number;
   /** Microphone sensitivity multiplier, 0.25..4. */
   micGain: number;
+  /** Music-file playback volume 0..1, and whether it loops. */
+  volume: number;
+  loop: boolean;
 }
 
 export const DEFAULT_SETTINGS: ShowSettings = {
@@ -35,6 +38,8 @@ export const DEFAULT_SETTINGS: ShowSettings = {
   audioSource: 'synthetic',
   bpm: 124,
   micGain: 1,
+  volume: 1,
+  loop: true,
 };
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -45,7 +50,9 @@ export function parseSettings(v: unknown): ShowSettings | null {
   if (typeof v !== 'object' || v === null) return null;
   const s = v as Record<string, unknown>;
   if (!isNum(s.pattern) || !isNum(s.palette) || !isNum(s.intensity) || !isNum(s.bpm) || !isNum(s.micGain)) return null;
-  if (s.audioSource !== 'synthetic' && s.audioSource !== 'mic') return null;
+  if (s.audioSource !== 'synthetic' && s.audioSource !== 'mic' && s.audioSource !== 'track') return null;
+  const volume = isNum(s.volume) ? clamp(s.volume, 0, 1) : DEFAULT_SETTINGS.volume;
+  const loop = typeof s.loop === 'boolean' ? s.loop : DEFAULT_SETTINGS.loop;
   return {
     pattern: clamp(Math.round(s.pattern), -1, PATTERNS.length - 1),
     palette: clamp(Math.round(s.palette), -1, PALETTES.length - 1),
@@ -53,5 +60,7 @@ export function parseSettings(v: unknown): ShowSettings | null {
     audioSource: s.audioSource,
     bpm: clamp(s.bpm, 60, 200),
     micGain: clamp(s.micGain, 0.25, 4),
+    volume,
+    loop,
   };
 }

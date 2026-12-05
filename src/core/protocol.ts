@@ -11,6 +11,12 @@ export type Mode = (typeof MODES)[number];
 export const MIC_STATES = ['off', 'needs-click', 'starting', 'active', 'denied', 'error'] as const;
 export type MicState = (typeof MIC_STATES)[number];
 
+export const TRANSPORT_ACTIONS = ['play', 'pause', 'restart'] as const;
+export type TransportAction = (typeof TRANSPORT_ACTIONS)[number];
+
+export const TRACK_STATES = ['none', 'loading', 'ready', 'error'] as const;
+export type TrackState = (typeof TRACK_STATES)[number];
+
 /** Studio -> projector. The studio is the source of truth for operator state. */
 export type ControlMessage =
   | { type: 'state'; blackout: boolean; mode: Mode; settings: ShowSettings }
@@ -18,7 +24,9 @@ export type ControlMessage =
   | { type: 'mode'; mode: Mode }
   | { type: 'settings'; settings: ShowSettings }
   | { type: 'pointer'; x: number; y: number } // normalized 0..1, origin top-left
-  | { type: 'resetMapping' };
+  | { type: 'resetMapping' }
+  | { type: 'transport'; action: TransportAction }
+  | { type: 'trackChanged' }; // a new music file was saved to the track store
 
 export interface ProjectorStatus {
   type: 'status';
@@ -37,6 +45,13 @@ export interface ProjectorStatus {
   pattern: number;
   palette: number;
   mapped: boolean;
+  track: TrackState;
+  trackName: string;
+  trackPos: number;
+  trackDur: number;
+  playing: boolean;
+  /** Playback is blocked until someone clicks the output window (browser autoplay rule). */
+  needsClick: boolean;
 }
 
 /** Projector -> studio. */
@@ -71,13 +86,21 @@ export function parseMessage(data: unknown): Message | null {
       return isNum(data.x) && isNum(data.y) ? { type: 'pointer', x: clamp01(data.x), y: clamp01(data.y) } : null;
     case 'resetMapping':
       return { type: 'resetMapping' };
+    case 'trackChanged':
+      return { type: 'trackChanged' };
+    case 'transport':
+      return typeof data.action === 'string' && (TRANSPORT_ACTIONS as readonly string[]).includes(data.action)
+        ? { type: 'transport', action: data.action as TransportAction }
+        : null;
     case 'hello':
       return { type: 'hello' };
     case 'status': {
-      const nums = ['fps', 'frameMsP95', 'width', 'height', 'audioLevel', 'bpm', 'beatCount', 'pattern', 'palette'] as const;
+      const nums = ['fps', 'frameMsP95', 'width', 'height', 'audioLevel', 'bpm', 'beatCount', 'pattern', 'palette', 'trackPos', 'trackDur'] as const;
       if (typeof data.backend !== 'string' || !nums.every((k) => isNum(data[k]))) return null;
       if (typeof data.blackout !== 'boolean' || !isMode(data.mode) || typeof data.contextLost !== 'boolean') return null;
       if (!isMic(data.mic) || typeof data.mapped !== 'boolean') return null;
+      if (typeof data.track !== 'string' || !(TRACK_STATES as readonly string[]).includes(data.track)) return null;
+      if (typeof data.trackName !== 'string' || typeof data.playing !== 'boolean' || typeof data.needsClick !== 'boolean') return null;
       return {
         type: 'status', backend: data.backend,
         fps: data.fps as number, frameMsP95: data.frameMsP95 as number,
@@ -85,6 +108,9 @@ export function parseMessage(data: unknown): Message | null {
         blackout: data.blackout, mode: data.mode, contextLost: data.contextLost,
         audioLevel: data.audioLevel as number, bpm: data.bpm as number, beatCount: data.beatCount as number,
         mic: data.mic, pattern: data.pattern as number, palette: data.palette as number, mapped: data.mapped,
+        track: data.track as TrackState, trackName: data.trackName.slice(0, 200),
+        trackPos: data.trackPos as number, trackDur: data.trackDur as number,
+        playing: data.playing, needsClick: data.needsClick,
       };
     }
     default:

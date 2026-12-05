@@ -3,6 +3,7 @@ import { Bus } from '../core/bus';
 import { FrameStats } from '../core/frameStats';
 import type { Mode } from '../core/protocol';
 import { DEFAULT_SETTINGS, type ShowSettings } from '../core/settings';
+import { loadTrack } from '../core/trackStore';
 import { AudioEngine } from './audio';
 import { CalibrationGrid } from './calibrationGrid';
 import { Mapper } from './mapper';
@@ -58,8 +59,22 @@ renderer.domElement.addEventListener('webglcontextrestored', () => {
 function applySettings(s: ShowSettings): void {
   settings = s;
   audio.setSource(s.audioSource, s.bpm, s.micGain);
+  audio.track.setVolume(s.volume);
+  audio.track.setLoop(s.loop);
 }
 applySettings(settings);
+
+async function reloadTrack(): Promise<void> {
+  try {
+    const t = await loadTrack();
+    if (t) await audio.track.load(t.blob, t.name);
+  } catch (e) {
+    console.warn('[LUMIERE] track store unavailable:', e);
+  }
+  sendStatus();
+}
+void reloadTrack();
+let lastEpoch = audio.track.epoch;
 
 function applyMode(m: Mode): void {
   mode = m;
@@ -89,6 +104,14 @@ bus.on((msg) => {
       return;
     case 'resetMapping':
       mapper.reset();
+      break;
+    case 'trackChanged':
+      void reloadTrack();
+      break;
+    case 'transport':
+      if (msg.action === 'play') audio.track.play();
+      else if (msg.action === 'pause') audio.track.pause();
+      else audio.track.restart();
       break;
     default:
       return;
@@ -132,12 +155,18 @@ function sendStatus(): void {
     mode,
     contextLost,
     audioLevel: Math.round(audio.frame.level * 100) / 100,
-    bpm: Math.round(audio.frame.bpm),
+    bpm: Math.round(settings.audioSource === 'track' && audio.track.analysis ? audio.track.analysis.bpm : audio.frame.bpm),
     beatCount: audio.frame.beatCount,
     mic: audio.micState,
     pattern: photon.pattern,
     palette: photon.palette,
     mapped: mapper.mapped,
+    track: audio.track.state,
+    trackName: audio.track.name,
+    trackPos: Math.round(audio.track.position * 10) / 10,
+    trackDur: Math.round(audio.track.duration * 10) / 10,
+    playing: audio.track.playing,
+    needsClick: audio.track.blocked || audio.micState === 'needs-click',
   });
 }
 setInterval(sendStatus, 250);
@@ -151,6 +180,10 @@ function frame(now: number): void {
 
   try {
     const a = audio.update(dt, now / 1000);
+    if (audio.track.epoch !== lastEpoch) {
+      lastEpoch = audio.track.epoch;
+      photon.reset(); // replay of the track gets the same show from the top
+    }
     photon.update(dt, a, pointer, settings.pattern, settings.palette, settings.intensity);
 
     if (!contextLost) {

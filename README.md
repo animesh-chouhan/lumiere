@@ -68,7 +68,8 @@ Derived from the acceptance gates in spec §13. Tick an item only when it has be
 - [x] Browser smoke test: studio + output run with no console errors (headless Chrome). Offline start not yet tested
 
 **Milestone B: live inputs and mapping**
-- [~] Microphone input with auto-gain, onset detection and tempo estimate (tested with Chrome's fake mic only; real music untested). Local-file audio and tap tempo: not done
+- [x] Music-file playback: analysed once on load (beats, tempo, section energy), played and replayed in sync, stored in the browser so it survives reloads. Tested end to end with a generated 128 BPM WAV (detected 129)
+- [~] Microphone input with auto-gain, onset detection and tempo estimate (tested with Chrome's fake mic only; real music untested). Tap tempo: not done
 - [ ] MediaPipe two-hand tracking (local model) with pointer fallback
 - [~] Single-quad corner-pin (drag + keyboard nudge, autosaved). Masks, multiple surfaces, import/export: not done
 - [ ] Two calibrated quads plus an arbitrary mask

@@ -88,3 +88,7 @@ Derived from the acceptance gates in spec §13. Tick an item only when it has be
 ## Measurements
 
 None yet. Performance numbers will be recorded here from real runs on the target hardware, kept separate from the spec's targets.
+
+## License
+
+[MIT](LICENSE) © 2026 Animesh Singh Chouhan

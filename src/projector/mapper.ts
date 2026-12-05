@@ -82,10 +82,15 @@ export class Mapper {
     return this.quad.some((p, i) => Math.abs(p[0] - IDENTITY_QUAD[i][0]) > 1e-4 || Math.abs(p[1] - IDENTITY_QUAD[i][1]) > 1e-4);
   }
 
+  /** Output (screen) size in pixels. The source target is sized separately: see setSourceSize. */
   resize(width: number, height: number): void {
-    this.target.setSize(width, height);
     this.size.set(width, height);
     this.applyQuad();
+  }
+
+  /** Size of the offscreen target the scene renders into; may be smaller than the output. */
+  setSourceSize(width: number, height: number): void {
+    this.target.setSize(width, height); // three.js skips reallocation when the size is unchanged
   }
 
   reset(): void {

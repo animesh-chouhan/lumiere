@@ -17,6 +17,7 @@ The full product and engineering specification is in [docs/SPEC.md](docs/SPEC.md
 - Blackout (studio button or `B`) that suppresses every output layer until released
 - Calibration test grid (`C`), pixel-exact at the output's real framebuffer size
 - Live output FPS, p95 frame time, framebuffer size and GPU context-loss state in the studio header
+- Operator console: low-resolution program monitor (expandable), pattern × palette cue matrix with on-air indicator, rotary master controls, beat lamps, level history, steering pad
 - Unit tests for the control protocol and frame statistics
 
 No visual scenes are implemented yet. AMBIENT mode renders black.
@@ -64,12 +65,16 @@ Derived from the acceptance gates in spec §13. Tick an item only when it has be
 - [x] App scaffold, studio and output routes
 - [x] Clean output window, manual fullscreen
 - [x] Manual blackout with priority over all layers
-- [x] PHOTON scene (4 patterns, 8 palettes) with pointer input and built-in beat. Verified rendering in headless Chrome (software GPU); not yet seen on a projector
+- [x] PHOTON scene (6 patterns, 10 palettes) with pointer input and built-in beat. Verified rendering in headless Chrome (software GPU); not yet seen on a projector
 - [x] Browser smoke test: studio + output run with no console errors (headless Chrome). Offline start not yet tested
+- [x] Beat-locked beam movement: PAN, SCAN, STEP, MIRROR and AUTO (picks per 8-beat phrase from section energy), with a size control. Speed is half time in breakdowns and double in drops, changed only on phrase boundaries and cross-faded so beams never jump. Verified rendering in headless Chrome on the M5 GPU; not yet seen on a projector
 
 **Milestone B: live inputs and mapping**
 - [x] Music-file playback: analysed once on load (beats, tempo, section energy), played and replayed in sync, stored in the browser so it survives reloads. Tested end to end with a generated 128 BPM WAV (detected 129)
-- [~] Microphone input with auto-gain, onset detection and tempo estimate (tested with Chrome's fake mic only; real music untested). Tap tempo: not done
+- [x] Music structure analysis of a loaded file: beat grid fitted to the kicks (Victory Lap: 140.00 BPM; the old onset-spacing estimate said 150), numbered so the first drop opens a 32-beat phrase; drops; intro / build / drop / break / groove sections; kick-snare-hat pattern per 16th step; trance (bar-to-bar repetition); vocal presence and entries. Shown in the studio under Level as a track map, the current bar's drum pattern and live detectors. Drives the show: a scripted opening (one beam draws itself, splits into a fan that follows the vocal, closes again in the build), half a beat of black before every drop, and a burst with a shockwave on the drop's first beat. Verified in headless Chrome on the Fred again.. track; not yet seen on a projector
+- [~] Microphone input with auto-gain, onset detection and tempo estimate (tested with Chrome's fake mic only; real music untested)
+- [x] Tap tempo (`T`) and tempo nudge for the built-in beat
+- [~] Audible built-in beat: synthesized drums and bass in the output window, scheduled on the audio clock that also drives the visuals. Verified in headless Chrome that notes are scheduled; not yet listened to on real speakers
 - [ ] MediaPipe two-hand tracking (local model) with pointer fallback
 - [~] Single-quad corner-pin (drag + keyboard nudge, autosaved). Masks, multiple surfaces, import/export: not done
 - [ ] Two calibrated quads plus an arbitrary mask

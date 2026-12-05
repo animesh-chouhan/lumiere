@@ -1,4 +1,5 @@
 import { OnsetDetector } from './beat';
+import { analyzeStructure, type Structure } from './structure';
 
 // Offline analysis of a whole music file. Because the full track is known in advance,
 // beats and section energy are computed once, so every replay is identical and the
@@ -18,6 +19,8 @@ export interface TrackAnalysis {
   /** Onset times in seconds, ascending. */
   onsets: number[];
   bpm: number;
+  /** Beat grid, sections, drops, drum pattern, trance and vocal (core/structure.ts). */
+  structure: Structure;
 }
 
 /** Value below which `p` of the data lies (p in 0..1). */
@@ -33,22 +36,11 @@ function normalize(a: Float32Array, lo = 0, hiP = 0.97): Float32Array {
   return a.map((v) => Math.min(1, Math.max(0, (v - lo) / range)));
 }
 
-/** Centred moving average over `radius` samples each side. */
-function smoothCentered(a: Float32Array, radius: number): Float32Array {
-  const out = new Float32Array(a.length);
-  let sum = 0, count = 0;
-  for (let i = 0; i < Math.min(radius, a.length); i++) { sum += a[i]; count++; }
-  for (let i = 0; i < a.length; i++) {
-    const add = i + radius, drop = i - radius - 1;
-    if (add < a.length) { sum += a[add]; count++; }
-    if (drop >= 0) { sum -= a[drop]; count--; }
-    out[i] = sum / Math.max(1, count);
-  }
-  return out;
-}
-
-/** Builds the analysis from per-frame RMS envelopes (any scale). */
-export function analyzeEnvelopes(env: { bass: Float32Array; mid: Float32Array; high: Float32Array; full: Float32Array }): TrackAnalysis {
+/**
+ * Builds the analysis from per-frame RMS envelopes (any scale) and, optionally, the raw
+ * vocal score from harmonicFrames().
+ */
+export function analyzeEnvelopes(env: { bass: Float32Array; mid: Float32Array; high: Float32Array; full: Float32Array; harmonic?: Float32Array }): TrackAnalysis {
   const n = env.full.length;
   const bass = normalize(env.bass);
   const mid = normalize(env.mid);
@@ -62,12 +54,11 @@ export function analyzeEnvelopes(env: { bass: Float32Array; mid: Float32Array; h
     if (detector.push(bass[i] * 0.7 + mid[i] * 0.3, t)) onsets.push(t);
   }
 
-  // Section energy: ~3 s centred average, stretched so the quietest parts read ~0 and the loudest ~1.
-  const slow = smoothCentered(level, Math.round(ANALYSIS_FPS * 1.5));
-  const lo = percentile(slow, 0.05);
-  const energy = normalize(slow, lo, 0.95);
+  // Section energy (~3 s average that never crosses a section boundary, so a drop is a step
+  // on its first beat), tempo from the fitted beat grid rather than onset spacing.
+  const { energy, ...structure } = analyzeStructure({ bass, mid, high, level, harmonic: env.harmonic }, ANALYSIS_FPS);
 
-  return { duration: n / ANALYSIS_FPS, bass, mid, high, level, energy, onsets, bpm: detector.bpm ?? 120 };
+  return { duration: n / ANALYSIS_FPS, bass, mid, high, level, energy, onsets, bpm: structure.grid.bpm, structure };
 }
 
 /** Index of the last onset at or before t, or -1. */

@@ -1,4 +1,4 @@
-import { PALETTES, PATTERNS } from '../../core/settings';
+import { PALETTES, PATTERNS, paletteColor, type Palette } from '../../core/settings';
 
 // Pattern x palette launch matrix. Cells set both; row heads set the pattern only,
 // column heads set the palette only. The bottom row runs the auto pattern cycle with a
@@ -7,7 +7,11 @@ import { PALETTES, PATTERNS } from '../../core/settings';
 
 export const rgb = (c: readonly number[]) => `rgb(${c.map((v) => Math.round(Math.min(1, v) * 255)).join(',')})`;
 
-const mix = (a: readonly number[], b: readonly number[], t: number) => a.map((v, i) => v + (b[i] - v) * t);
+/** CSS background for a palette swatch: its two colours, or a rainbow for spectrum palettes. */
+const swatch = (p: Palette, side: 0 | 1) =>
+  p.spectrum > 0
+    ? `linear-gradient(90deg, ${[0, 1, 2, 3].map((k) => rgb(paletteColor(p, (side + k / 3) / 2))).join(', ')})`
+    : rgb(side ? p.b : p.a);
 
 interface Seg { x1: number; y1: number; x2: number; y2: number; t: number }
 
@@ -25,9 +29,23 @@ function glyph(pattern: number): Seg[] {
     for (let i = 0; i < 6; i++) ray(63, 35, 162 - i * 9, 70, 1);
   } else if (pattern === 2) {
     for (let i = 0; i < 16; i++) ray(32, 18, i * 22.5 + 8, i % 2 ? 11 : 16, i % 2);
+  } else if (pattern === 3) {
+    // PRISM: diamond core with rays
+    const d = [[24, 18], [32, 13], [40, 18], [32, 23]];
+    for (let i = 0; i < 4; i++) segs.push({ x1: d[i][0], y1: d[i][1], x2: d[(i + 1) % 4][0], y2: d[(i + 1) % 4][1], t: 0 });
+    for (let i = 0; i < 8; i++) ray(32, 18, i * 45 + 22.5, 22, 1);
+  } else if (pattern === 4) {
+    // TWIN: two emitters whose rays cross
+    for (let i = 0; i < 8; i++) ray(22, 18, i * 45 + 10, 26, 0);
+    for (let i = 0; i < 8; i++) ray(42, 18, i * 45 - 10, 26, 1);
   } else {
-    for (let i = 0; i < 6; i++) segs.push({ x1: 0, y1: 4 + i * 5.6, x2: 64, y2: 1 + i * 5.6, t: i / 5 });
-    segs.push({ x1: 41, y1: 36, x2: 41, y2: 0, t: 1 });
+    // CHEVRON: a row of V shapes
+    for (const x of [12, 32, 52]) {
+      ray(x, 22, 70, 22, 0);
+      ray(x, 22, 110, 22, 0);
+      ray(x, 22, x < 32 ? 220 : x > 32 ? 320 : 250, 14, 1);
+      if (x === 32) ray(x, 22, 290, 14, 1);
+    }
   }
   return segs;
 }
@@ -38,7 +56,7 @@ function Glyph({ pattern, palette }: { pattern: number; palette: number }) {
   return (
     <svg className="glyph" viewBox="0 0 64 36" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
       {GLYPHS[pattern].map((s, i) => (
-        <line key={i} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke={rgb(mix(pal.a, pal.b, s.t))} />
+        <line key={i} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke={rgb(paletteColor(pal, s.t))} />
       ))}
     </svg>
   );
@@ -49,8 +67,8 @@ function AutoGlyph({ palette }: { palette: number }) {
   const pal = PALETTES[palette];
   return (
     <div className="auto-glyph" aria-hidden="true">
-      <span className="bar" style={{ background: rgb(pal.a) }} />
-      <span className="bar" style={{ background: rgb(pal.b) }} />
+      <span className="bar" style={{ background: swatch(pal, 0) }} />
+      <span className="bar" style={{ background: swatch(pal, 1) }} />
       <span className="auto-text">AUTO</span>
     </div>
   );
@@ -94,7 +112,7 @@ export function CueMatrix({ pattern, palette, onAir, onSelect }: CueMatrixProps)
           <button
             className={`head row-head ${pattern === r ? 'active' : ''}`}
             aria-pressed={pattern === r}
-            title={r >= 0 ? `${PATTERNS[r]} with any palette (key ${r + 1})` : 'Auto-cycle patterns every 8 bars (key A)'}
+            title={r >= 0 ? `${PATTERNS[r]} with any palette (key ${r + 1})` : 'Auto: looks change with the music, faster in drops (key A)'}
             onClick={() => onSelect({ pattern: r })}
           >
             <span className="head-name">{r >= 0 ? PATTERNS[r] : 'AUTO'}</span>
@@ -113,8 +131,8 @@ export function CueMatrix({ pattern, palette, onAir, onSelect }: CueMatrixProps)
             onClick={() => onSelect({ palette: c })}
           >
             <span className="chip">
-              <span style={{ background: rgb(p.a) }} />
-              <span style={{ background: rgb(p.b) }} />
+              <span style={{ background: swatch(p, 0) }} />
+              <span style={{ background: swatch(p, 1) }} />
             </span>
             <span className="head-name">{p.name}</span>
           </button>

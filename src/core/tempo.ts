@@ -80,6 +80,11 @@ export class BeatClock {
     if (Number.isFinite(bpm) && bpm > 0) this.bpm = bpm;
   }
 
+  /** Current tempo in BPM. */
+  get tempo(): number {
+    return this.bpm;
+  }
+
   /** Beat position (fractional) at `timeSec`. */
   position(timeSec: number): number {
     this.advance(timeSec);

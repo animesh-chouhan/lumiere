@@ -39,8 +39,18 @@ function resize(): void {
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   renderer.getDrawingBufferSize(size);
   grid.resize(size.x, size.y);
-  photon.resize(size.x, size.y);
   mapper.resize(size.x, size.y);
+  applyRenderSize();
+}
+
+// The scene renders below output resolution when the operator lowers the render scale; the
+// corner-pin pass scales it up. Calibration always renders at full size so the grid stays pixel-exact.
+function applyRenderSize(): void {
+  const s = mode === 'CALIBRATION' ? 1 : settings.renderScale;
+  const w = Math.max(1, Math.round(size.x * s));
+  const h = Math.max(1, Math.round(size.y * s));
+  mapper.setSourceSize(w, h);
+  photon.resize(w, h, size.y);
 }
 window.addEventListener('resize', resize);
 resize();
@@ -58,9 +68,8 @@ renderer.domElement.addEventListener('webglcontextrestored', () => {
 
 function applySettings(s: ShowSettings): void {
   settings = s;
-  audio.setSource(s.audioSource, s.bpm, s.micGain);
-  audio.track.setVolume(s.volume);
-  audio.track.setLoop(s.loop);
+  audio.apply(s);
+  applyRenderSize();
 }
 applySettings(settings);
 
@@ -80,6 +89,7 @@ function applyMode(m: Mode): void {
   mode = m;
   mapper.editing = m === 'CALIBRATION';
   document.body.style.cursor = mapper.editing ? 'crosshair' : 'none';
+  applyRenderSize();
 }
 
 bus.on((msg) => {
@@ -126,11 +136,7 @@ function toggleFullscreen(): void {
 }
 window.addEventListener('dblclick', toggleFullscreen);
 window.addEventListener('pointerdown', () => audio.resumeFromGesture());
-window.addEventListener('pointermove', (e) => {
-  if (mapper.editing) return;
-  pointer.x = e.clientX / window.innerWidth;
-  pointer.y = e.clientY / window.innerHeight;
-});
+// The mouse over the output window does not steer the beams: only the studio's steering pad does.
 window.addEventListener('keydown', (e) => {
   audio.resumeFromGesture();
   if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -155,18 +161,19 @@ function sendStatus(): void {
     mode,
     contextLost,
     audioLevel: Math.round(audio.frame.level * 100) / 100,
-    bpm: Math.round(settings.audioSource === 'track' && audio.track.analysis ? audio.track.analysis.bpm : audio.frame.bpm),
+    bpm: Math.round(audio.bpm),
     beatCount: audio.frame.beatCount,
     mic: audio.micState,
     pattern: photon.pattern,
     palette: photon.palette,
+    motion: photon.motion,
     mapped: mapper.mapped,
     track: audio.track.state,
     trackName: audio.track.name,
     trackPos: Math.round(audio.track.position * 10) / 10,
     trackDur: Math.round(audio.track.duration * 10) / 10,
     playing: audio.track.playing,
-    needsClick: audio.track.blocked || audio.micState === 'needs-click',
+    needsClick: audio.needsClick,
   });
 }
 setInterval(sendStatus, 250);
@@ -184,7 +191,7 @@ function frame(now: number): void {
       lastEpoch = audio.track.epoch;
       photon.reset(); // replay of the track gets the same show from the top
     }
-    photon.update(dt, a, pointer, settings.pattern, settings.palette, settings.intensity);
+    photon.update(dt, a, pointer, settings.pattern, settings.palette, settings.intensity, settings.motion, settings.motionAmount);
 
     if (!contextLost) {
       if (blackout) {

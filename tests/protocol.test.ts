@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseMessage } from '../src/core/protocol';
-import { DEFAULT_SETTINGS } from '../src/core/settings';
+import { DEFAULT_SETTINGS, PATTERNS } from '../src/core/settings';
 
 describe('parseMessage', () => {
   it('accepts valid control messages', () => {
@@ -23,9 +23,16 @@ describe('parseMessage', () => {
     expect(parseMessage({ type: 'settings', settings: { ...DEFAULT_SETTINGS, audioSource: 'radio' } })).toBeNull();
   });
 
+  it('clamps render scale and defaults it when missing', () => {
+    const low = parseMessage({ type: 'settings', settings: { ...DEFAULT_SETTINGS, renderScale: 0.1 } });
+    expect(low).toEqual({ type: 'settings', settings: { ...DEFAULT_SETTINGS, renderScale: 0.5 } });
+    const { renderScale: _omit, ...old } = DEFAULT_SETTINGS;
+    expect(parseMessage({ type: 'settings', settings: old })).toEqual({ type: 'settings', settings: DEFAULT_SETTINGS });
+  });
+
   it('clamps out-of-range settings', () => {
     const msg = parseMessage({ type: 'settings', settings: { ...DEFAULT_SETTINGS, intensity: 9, pattern: 99, bpm: 5 } });
-    expect(msg).toEqual({ type: 'settings', settings: { ...DEFAULT_SETTINGS, intensity: 1.5, pattern: 3, bpm: 60 } });
+    expect(msg).toEqual({ type: 'settings', settings: { ...DEFAULT_SETTINGS, intensity: 1.5, pattern: PATTERNS.length - 1, bpm: 60 } });
   });
 
   it('strips unexpected fields', () => {

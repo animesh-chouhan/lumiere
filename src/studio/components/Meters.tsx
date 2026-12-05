@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { BeatClock } from '../../core/tempo';
 
 /** Four beat lamps and a BAR.BEAT readout, animated from the beat clock outside React. */
@@ -44,6 +44,16 @@ export const HISTORY_COLUMNS = 64;
 /** Dot-matrix history of the projector's measured audio level, newest on the right. */
 export function LevelHistory({ samples }: { samples: number[] }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const [size, setSize] = useState(0);
+
+  // Redraw when the canvas is resized, not only when a new sample arrives.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setSize(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   useEffect(() => {
     const canvas = ref.current;
@@ -66,13 +76,13 @@ export function LevelHistory({ samples }: { samples: number[] }) {
       const lit = Math.round(v * ROWS);
       for (let row = 0; row < ROWS; row++) {
         const on = row < lit;
-        g.fillStyle = !on ? '#202328' : row >= ROWS - 2 ? '#e8a33d' : '#aeb4bc';
+        g.fillStyle = !on ? '#1a1e27' : row >= ROWS - 2 ? '#ffffff' : '#7cc8ff';
         g.beginPath();
         g.arc(c * cw + cw / 2, h - (row * rh + rh / 2), r, 0, Math.PI * 2);
         g.fill();
       }
     }
-  }, [samples]);
+  }, [samples, size]);
 
   return <canvas className="level-history" ref={ref} aria-label="Audio level history" role="img" />;
 }

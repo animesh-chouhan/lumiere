@@ -4,3 +4,13 @@ dist/
 *.log
 .vite/
 coverage/
+
+# Local reference media (not part of the app)
+*.mp4
+*.mov
+*.webm
+*.mkv
+*.mp3
+*.wav
+*.m4a
+*.flac

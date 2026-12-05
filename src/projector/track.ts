@@ -1,10 +1,11 @@
-import { analyzeEnvelopes, rmsFrames, type TrackAnalysis } from '../core/trackAnalysis';
+import { analyzeEnvelopes, ANALYSIS_FPS, rmsFrames, type TrackAnalysis } from '../core/trackAnalysis';
+import { harmonicFrames } from '../core/structure';
 import type { TrackState } from '../core/protocol';
 
 const ANALYSIS_RATE = 22050;
 
 /** Decodes a music file and renders band-filtered copies offline to build envelopes. */
-async function analyze(buffer: AudioBuffer): Promise<TrackAnalysis> {
+export async function analyze(buffer: AudioBuffer): Promise<TrackAnalysis> {
   const length = Math.ceil(buffer.duration * ANALYSIS_RATE);
   const off = new OfflineAudioContext(4, length, ANALYSIS_RATE);
   const src = off.createBufferSource();
@@ -32,6 +33,7 @@ async function analyze(buffer: AudioBuffer): Promise<TrackAnalysis> {
     mid: rmsFrames(rendered.getChannelData(1), ANALYSIS_RATE),
     high: rmsFrames(rendered.getChannelData(2), ANALYSIS_RATE),
     full: rmsFrames(rendered.getChannelData(3), ANALYSIS_RATE),
+    harmonic: harmonicFrames(rendered.getChannelData(3), ANALYSIS_RATE, ANALYSIS_FPS),
   });
 }
 

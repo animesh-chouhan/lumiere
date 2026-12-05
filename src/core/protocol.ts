@@ -44,6 +44,8 @@ export interface ProjectorStatus {
   mic: MicState;
   pattern: number;
   palette: number;
+  /** Beam movement on air (index into MOTIONS; the AUTO choice when auto). */
+  motion: number;
   mapped: boolean;
   track: TrackState;
   trackName: string;
@@ -95,7 +97,7 @@ export function parseMessage(data: unknown): Message | null {
     case 'hello':
       return { type: 'hello' };
     case 'status': {
-      const nums = ['fps', 'frameMsP95', 'width', 'height', 'audioLevel', 'bpm', 'beatCount', 'pattern', 'palette', 'trackPos', 'trackDur'] as const;
+      const nums = ['fps', 'frameMsP95', 'width', 'height', 'audioLevel', 'bpm', 'beatCount', 'pattern', 'palette', 'motion', 'trackPos', 'trackDur'] as const;
       if (typeof data.backend !== 'string' || !nums.every((k) => isNum(data[k]))) return null;
       if (typeof data.blackout !== 'boolean' || !isMode(data.mode) || typeof data.contextLost !== 'boolean') return null;
       if (!isMic(data.mic) || typeof data.mapped !== 'boolean') return null;
@@ -107,7 +109,7 @@ export function parseMessage(data: unknown): Message | null {
         width: data.width as number, height: data.height as number,
         blackout: data.blackout, mode: data.mode, contextLost: data.contextLost,
         audioLevel: data.audioLevel as number, bpm: data.bpm as number, beatCount: data.beatCount as number,
-        mic: data.mic, pattern: data.pattern as number, palette: data.palette as number, mapped: data.mapped,
+        mic: data.mic, pattern: data.pattern as number, palette: data.palette as number, motion: data.motion as number, mapped: data.mapped,
         track: data.track as TrackState, trackName: data.trackName.slice(0, 200),
         trackPos: data.trackPos as number, trackDur: data.trackDur as number,
         playing: data.playing, needsClick: data.needsClick,
